@@ -90,6 +90,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
         exit;
     }
 
+    if ($_GET['action'] === 'delete_avis') {
+        $id = (int)($input['id_avis'] ?? 0);
+        if (!$id) { echo json_encode(['ok'=>false,'error'=>'ID invalide']); exit; }
+        $pdo->prepare('DELETE FROM avis WHERE id_avis = ?')->execute([$id]);
+        echo json_encode(['ok'=>true]);
+        exit;
+    }
+
     echo json_encode(['ok'=>false,'error'=>'Action inconnue']);
     exit;
 }
@@ -136,6 +144,17 @@ if ($isAdmin) {
             FROM livreur l
             LEFT JOIN livraison lv ON lv.id_livreur = l.id_livreur
             GROUP BY l.id_livreur ORDER BY l.created_at DESC
+        ")->fetchAll();
+    }
+    if ($page === 'avis') {
+        $avis_list = $pdo->query("
+            SELECT a.id_avis, a.note, a.commentaire, a.date_avis,
+                   COALESCE(c.prenom, a.nom_affiche, 'Anonyme') AS auteur,
+                   p.nom_pizza
+            FROM avis a
+            LEFT JOIN client c ON c.id_client = a.id_client
+            LEFT JOIN pizza  p ON p.id_pizza  = a.id_pizza
+            ORDER BY a.date_avis DESC
         ")->fetchAll();
     }
 }
@@ -335,6 +354,7 @@ function stBadge(string $s): string {
         <a href="index.php?page=clients"   class="nav-item <?= $page==='clients'  ?'active':'' ?>"><span class="ico">👥</span> Clients</a>
         <a href="index.php?page=menu"      class="nav-item <?= $page==='menu'     ?'active':'' ?>"><span class="ico">🍕</span> Menu</a>
         <a href="index.php?page=livreurs"  class="nav-item <?= $page==='livreurs' ?'active':'' ?>"><span class="ico">🛵</span> Livreurs</a>
+        <a href="index.php?page=avis"      class="nav-item <?= $page==='avis'     ?'active':'' ?>"><span class="ico">⭐</span> Avis clients</a>
         <div class="sidebar-footer">
             <a href="index.php?logout=1" class="logout-btn"><span>🚪</span> Déconnexion</a>
         </div>
@@ -349,6 +369,7 @@ function stBadge(string $s): string {
                     'dashboard' => '📊 Tableau de bord',
                     'orders'    => '📦 Commandes',
                     'clients'   => '👥 Clients',
+                    'avis'      => '⭐ Avis clients',
                     'menu'      => '🍕 Gestion du menu',
                     default     => 'Admin'
                 } ?>
@@ -571,6 +592,36 @@ function stBadge(string $s): string {
             <?php endif; ?>
         </div>
 
+        <?php elseif ($page === 'avis'): ?>
+        <!-- ════ AVIS CLIENTS ════ -->
+        <div class="section-card">
+            <div class="section-head"><h3>Avis clients (<?= count($avis_list ?? []) ?>)</h3></div>
+            <?php if (empty($avis_list)): ?>
+                <div class="empty-state">Aucun avis pour l'instant.</div>
+            <?php else: ?>
+            <div style="overflow-x:auto">
+            <table class="tbl" id="avisTable">
+                <tr><th>#</th><th>Pizza</th><th>Auteur</th><th>Note</th><th>Commentaire</th><th>Date</th><th></th></tr>
+                <?php foreach ($avis_list as $av): ?>
+                <?php
+                    $stars = '';
+                    for ($i=1;$i<=5;$i++) $stars .= $i<=$av['note'] ? '★' : '☆';
+                ?>
+                <tr id="avis-<?= $av['id_avis'] ?>">
+                    <td style="color:#aaa"><?= $av['id_avis'] ?></td>
+                    <td style="font-weight:600"><?= htmlspecialchars($av['nom_pizza'] ?? '—') ?></td>
+                    <td><?= htmlspecialchars($av['auteur']) ?></td>
+                    <td style="color:#f59e0b;letter-spacing:.1em;font-size:1rem"><?= $stars ?> <span style="color:#888;font-size:.78rem">(<?= $av['note'] ?>/5)</span></td>
+                    <td style="max-width:280px;white-space:normal;font-size:.85rem"><?= htmlspecialchars($av['commentaire']) ?></td>
+                    <td style="font-size:.78rem;color:#aaa;white-space:nowrap"><?= date('d/m/Y H:i', strtotime($av['date_avis'])) ?></td>
+                    <td><button class="icon-btn del-btn" onclick="deleteAvis(<?= $av['id_avis'] ?>, this)" title="Supprimer">🗑️</button></td>
+                </tr>
+                <?php endforeach; ?>
+            </table>
+            </div>
+            <?php endif; ?>
+        </div>
+
         <?php endif; ?>
 
         </div><!-- /content -->
@@ -712,6 +763,21 @@ function stBadge(string $s): string {
 </script>
 <?php endif; ?>
 <script>
+function deleteAvis(id, btn) {
+    if (!confirm('Supprimer cet avis ?')) return;
+    btn.disabled = true;
+    fetch('index.php?action=delete_avis', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({id_avis: id})
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.ok) { document.getElementById('avis-'+id)?.remove(); }
+        else { alert('Erreur: '+(d.error||'Impossible de supprimer')); btn.disabled=false; }
+    })
+    .catch(() => { alert('Erreur réseau.'); btn.disabled=false; });
+}
 function toggleSidebar(){
     document.getElementById('mainSidebar').classList.toggle('open');
     document.getElementById('sidebarOverlay').classList.toggle('open');
