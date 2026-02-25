@@ -254,6 +254,12 @@ foreach ($rows as $r) {
             padding: 5px;
         }
 
+        /* hide mobile-only nav items on desktop */
+        .mobile-user-li, .mobile-logout-li { display: none; }
+        @media (min-width: 769px) {
+            .mobile-user-li, .mobile-logout-li { display: none !important; }
+        }
+
         .menu-toggle span {
             width: 25px; height: 3px;
             background: var(--dark);
@@ -1269,9 +1275,8 @@ foreach ($rows as $r) {
             .nav-actions { gap: .4rem; }
             #navUserName { display: none; }
             .cart-btn { padding: .55rem .75rem; font-size: .85rem; }
-            #logoutBtn { font-size: 0; padding: .5rem .65rem; min-width:unset; }
-            #logoutBtn::before { content: '🚪'; font-size: 1.1rem; }
-            #loginBtn span, #loginBtn svg { /* keep as-is */ }
+            #logoutBtn { display: none !important; }
+            #profileLink { display: none !important; }
         }
 
         *:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
@@ -1397,6 +1402,16 @@ foreach ($rows as $r) {
                 <li><a href="#accueil">Accueil</a></li>
                 <li><a href="#menu">Menu</a></li>
                 <li><a href="#contact">Contact</a></li>
+                <li class="mobile-user-li" id="mobileUserLi" style="display:<?php echo $sessionUser ? 'list-item' : 'none'; ?>">
+                    <a href="client/profile.php" style="display:flex;align-items:center;gap:8px;text-decoration:none;">
+                        <img id="navAvatarMobile" src="<?php echo $sessionPhoto ? htmlspecialchars($sessionPhoto) : ''; ?>" alt="avatar"
+                            style="width:32px;height:32px;border-radius:50%;object-fit:cover;border:2px solid var(--red);<?php echo ($sessionUser && $sessionPhoto) ? '' : 'display:none;'; ?>">
+                        <span style="font-weight:700;color:var(--red)"><?php echo $sessionUser ? htmlspecialchars($sessionUser) : ''; ?></span>
+                    </a>
+                </li>
+                <li class="mobile-logout-li" id="mobileLogoutLi" style="display:<?php echo $sessionUser ? 'list-item' : 'none'; ?>">
+                    <button id="logoutBtnMobile" style="background:none;border:2px solid var(--red);color:var(--red);padding:.5rem 1.2rem;border-radius:25px;font-family:'Poppins',sans-serif;font-weight:700;font-size:.9rem;cursor:pointer;width:100%">🚪 Déconnexion</button>
+                </li>
             </ul>
             <div class="nav-actions">
                 <a href="client/profile.php" id="profileLink" style="display:<?php echo $sessionUser ? 'inline-flex' : 'none'; ?>;align-items:center;gap:4px;text-decoration:none;cursor:pointer;">
@@ -1985,6 +2000,13 @@ foreach ($rows as $r) {
             if (profileLink) profileLink.style.display = 'inline-flex';
             document.getElementById('loginBtn').style.display = 'none';
             document.getElementById('logoutBtn').style.display = 'inline-flex';
+            // Mobile nav items
+            const mobileUserLi   = document.getElementById('mobileUserLi');
+            const mobileLogoutLi = document.getElementById('mobileLogoutLi');
+            if (mobileUserLi)   { mobileUserLi.querySelector('span').textContent = name; mobileUserLi.style.display = 'list-item'; }
+            if (mobileLogoutLi) mobileLogoutLi.style.display = 'list-item';
+            const navAvatarMobile = document.getElementById('navAvatarMobile');
+            if (navAvatarMobile && photo) { navAvatarMobile.src = photo; navAvatarMobile.style.display = 'block'; }
             pzLoggedInUser = name;
             closeLoginModal();
             cart.showToast('Bienvenue, ' + name + '! 🎉', 'success');
@@ -2051,6 +2073,13 @@ foreach ($rows as $r) {
         const logoutBtn = document.getElementById('logoutBtn');
         if (logoutBtn) {
             logoutBtn.addEventListener('click', async () => {
+                await fetch('client/auth.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'logout'}) });
+                location.reload();
+            });
+        }
+        const logoutBtnMobile = document.getElementById('logoutBtnMobile');
+        if (logoutBtnMobile) {
+            logoutBtnMobile.addEventListener('click', async () => {
                 await fetch('client/auth.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'logout'}) });
                 location.reload();
             });
