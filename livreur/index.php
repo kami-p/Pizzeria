@@ -205,6 +205,28 @@ if ($isLivreur) {
 
     .tab-panel { display:none; }
     .tab-panel.active { display:block; }
+
+    /* ── RESPONSIVE ── */
+    @media(max-width:640px) {
+        .topbar { padding:.7rem 1rem; flex-wrap:wrap; gap:.5rem; }
+        .topbar-brand { font-size:.9rem; }
+        .topbar-right { gap:.5rem; flex-wrap:wrap; }
+        .topbar-zone { font-size:.72rem; padding:.25rem .6rem; }
+        .topbar-logout { font-size:.76rem; }
+        .tab-bar { padding:0 .6rem; overflow-x:auto; }
+        .tab { padding:.7rem .8rem; font-size:.82rem; white-space:nowrap; }
+        .content { padding:1rem .8rem; }
+        .stats-row { grid-template-columns:1fr 1fr 1fr; gap:.6rem; }
+        .stat .s-val { font-size:1.4rem; }
+        .ocard-head { padding:.7rem .8rem; }
+        .ocard-id { font-size:.88rem; }
+        .btn-accept, .btn-deliver { padding:.35rem .8rem; font-size:.76rem; }
+    }
+    @media(max-width:400px) {
+        .stats-row { grid-template-columns:1fr; }
+        .ocard-right { width:100%; justify-content:space-between; margin-top:.4rem; }
+        .ocard-head { flex-direction:column; align-items:flex-start; }
+    }
 </style>
 </head>
 <body>

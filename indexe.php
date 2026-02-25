@@ -1206,9 +1206,11 @@ foreach ($rows as $r) {
 
         /* RESPONSIVE */
         @media (max-width: 768px) {
-            .hero-content { grid-template-columns: 1fr; gap: 2rem; }
-            .hero-text h1 { font-size: 3.5rem; }
-            .price-tag { font-size: 1.8rem; padding: 1rem 2rem; }
+            nav { padding: 0 1rem; }
+            .hero-content { grid-template-columns: 1fr; gap: 1.5rem; text-align: center; }
+            .hero-text h1 { font-size: 2.8rem; }
+            .price-tag { font-size: 1.5rem; padding: .8rem 1.5rem; }
+            .hero-image { display: none; }
 
             .nav-links {
                 display: none;
@@ -1216,18 +1218,50 @@ foreach ($rows as $r) {
                 top: 100%; left: 0; right: 0;
                 background: white;
                 flex-direction: column;
-                padding: 2rem;
+                padding: 1.5rem;
                 box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+                z-index: 999;
             }
-
             .nav-links.active { display: flex; }
             .menu-toggle { display: flex; }
+
+            .grid { grid-template-columns: 1fr 1fr; gap: 1rem; }
+            .section-title { font-size: 2rem; }
+            .logo { font-size: 1.6rem; }
+            .logo span { font-size: 2rem; }
+
+            .categories { padding: .8rem 1rem; }
+            .cat-container { gap: .6rem; overflow-x: auto; padding-bottom: .3rem; flex-wrap: nowrap; }
+            .cat-item { min-width: 75px; padding: .6rem .5rem; font-size: .75rem; }
+            .cat-icon { font-size: 1.4rem; }
+
+            .cart-modal { max-width: 100%; width: 100%; right: 0; left: 0; border-radius: 20px 20px 0 0; top: auto; bottom: 0; max-height: 85vh; }
+            .cart-panel { right: 0; left: 0; width: 100%; }
+
+            .footer-content { grid-template-columns: 1fr; gap: 1.5rem; }
+
+            /* Size modal */
+            .size-modal { padding: 1.2rem .8rem; }
+            .size-options { grid-template-columns: 1fr; gap: .7rem; }
+
+            /* Payment modal */
+            .pay-modal { width: 100%; max-width: 100%; border-radius: 20px 20px 0 0; max-height: 92vh; position: fixed; bottom: 0; top: auto; }
+            .pay-overlay { align-items: flex-end; }
+            .pay-methods { gap: .5rem; }
+            .pay-method { padding: .7rem .5rem; }
+            .pm-icon { font-size: 1.3rem; }
+            .pm-name { font-size: .8rem; }
+            .pm-desc { font-size: .68rem; }
+
+            /* Login/register modal */
+            .auth-modal { width: 95%; max-width: 100%; margin: 0 auto; }
+        }
+        @media (max-width: 480px) {
             .grid { grid-template-columns: 1fr; }
-            .cart-modal { max-width: 100%; }
-            .section-title { font-size: 2.5rem; }
-            .logo { font-size: 2rem; }
-            .logo span { font-size: 2.5rem; }
-            .footer-content { grid-template-columns: 1fr; gap: 2rem; }
+            .hero-text h1 { font-size: 2.2rem; }
+            .nav-actions { gap: .5rem; }
+            #navUserName { display: none; }
+            .cart-btn { padding: .6rem .8rem; font-size: .85rem; }
         }
 
         *:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }

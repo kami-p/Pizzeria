@@ -256,6 +256,42 @@ function stBadge(string $s): string {
     .stab.active { background:var(--red); color:#fff; }
 
     .empty-state { padding:3rem; text-align:center; color:#ccc; font-size:.9rem; }
+
+    /* ── MOBILE HAMBURGER ── */
+    .burger { display:none; background:none; border:none; cursor:pointer; padding:.4rem; flex-direction:column; gap:5px; }
+    .burger span { display:block; width:22px; height:2px; background:#fff; border-radius:2px; transition:all .3s; }
+
+    /* ── RESPONSIVE ── */
+    @media(max-width:768px) {
+        :root { --sidebar-w: 220px; }
+        .burger { display:flex; }
+        .sidebar {
+            position: fixed; top:0; left:0; bottom:0; z-index:1000;
+            transform: translateX(-100%); transition: transform .3s;
+        }
+        .sidebar.open { transform: translateX(0); }
+        .sidebar-overlay {
+            display:none; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:999;
+        }
+        .sidebar-overlay.open { display:block; }
+        .main { width:100%; overflow-x:hidden; }
+        .topbar { padding:.8rem 1rem; gap:.6rem; flex-wrap:wrap; }
+        .topbar h1 { font-size:.95rem; }
+        .content { padding:1rem .8rem; }
+        .stats-grid { grid-template-columns:repeat(2,1fr); gap:.7rem; }
+        .tbl th, .tbl td { padding:.5rem .7rem; font-size:.78rem; }
+        .section-card { overflow-x:auto; }
+        .section-card > .tbl { min-width:600px; }
+        .menu-grid { grid-template-columns:repeat(2,1fr); padding:.8rem; }
+        .section-head { padding:.8rem 1rem; flex-wrap:wrap; gap:.5rem; }
+        .stab { padding:.35rem .7rem; font-size:.78rem; }
+    }
+    @media(max-width:480px) {
+        .stats-grid { grid-template-columns:1fr 1fr; }
+        .stat-card .st-val { font-size:1.3rem; }
+        .menu-grid { grid-template-columns:1fr 1fr; }
+        .topbar-meta { display:none; }
+    }
 </style>
 </head>
 <body>
@@ -285,10 +321,11 @@ function stBadge(string $s): string {
 
 <?php else: ?>
 <!-- ════════════════════════════════ DASHBOARD ══════════════════════════════ -->
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
 <div class="shell">
 
     <!-- Sidebar -->
-    <aside class="sidebar">
+    <aside class="sidebar" id="mainSidebar">
         <div class="sidebar-brand">🍕 PIZZA HOUSE<span>Administration</span></div>
         <div class="nav-label">Navigation</div>
         <a href="index.php?page=dashboard" class="nav-item <?= $page==='dashboard'?'active':'' ?>"><span class="ico">📊</span> Tableau de bord</a>
@@ -306,6 +343,7 @@ function stBadge(string $s): string {
     <!-- Main -->
     <div class="main">
         <div class="topbar">
+            <button class="burger" onclick="toggleSidebar()" aria-label="Menu"><span></span><span></span><span></span></button>
             <h1>
                 <?= match($page) {
                     'dashboard' => '📊 Tableau de bord',
@@ -673,5 +711,15 @@ function stBadge(string $s): string {
     }
 </script>
 <?php endif; ?>
+<script>
+function toggleSidebar(){
+    document.getElementById('mainSidebar').classList.toggle('open');
+    document.getElementById('sidebarOverlay').classList.toggle('open');
+}
+function closeSidebar(){
+    document.getElementById('mainSidebar').classList.remove('open');
+    document.getElementById('sidebarOverlay').classList.remove('open');
+}
+</script>
 </body>
 </html>

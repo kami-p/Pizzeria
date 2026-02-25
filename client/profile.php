@@ -387,6 +387,30 @@ function statusLabel(string $s): array {
     .order-delivery { padding:.75rem 1.1rem; background:#fffbf0; font-size:.82rem; color:#666; display:flex; gap:.6rem; align-items:flex-start; }
     .no-orders { text-align:center; padding:3rem 1rem; color:#bbb; }
     .no-orders span { font-size:3rem; display:block; margin-bottom:.8rem; }
+
+    /* ── RESPONSIVE ── */
+    @media(max-width:740px) {
+        .top-nav { padding:.7rem 1rem; }
+        .top-nav .brand { font-size:1rem; }
+        .top-nav .back-btn { font-size:.82rem; padding:.35rem .7rem; }
+        .container { margin:1rem auto; padding:0 .8rem; gap:1rem; }
+        .profile-header { padding:1.5rem 1rem; }
+        .profile-avatar { width:80px; height:80px; }
+        .profile-name { font-size:1.1rem; }
+        .card-body { padding:1rem; }
+        .form-avatar-row { flex-direction:column; align-items:flex-start; gap:.6rem; }
+        .order-card-head { flex-wrap:wrap; gap:.5rem; }
+        .order-total { font-size:.9rem; }
+        .order-lines { padding:.5rem .8rem; }
+    }
+    @media(max-width:480px) {
+        .top-nav { gap:.5rem; }
+        .top-nav .brand span { display:none; }
+        .container { grid-template-columns:1fr; }
+        .flash { font-size:.82rem; padding:.5rem .8rem; }
+        .order-id, .order-date { font-size:.82rem; }
+        .cancel-btn { font-size:.76rem; padding:.3rem .7rem; }
+    }
 </style>
 </head>
 <body>
