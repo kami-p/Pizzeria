@@ -1235,8 +1235,15 @@ foreach ($rows as $r) {
             .cat-item { min-width: 75px; padding: .6rem .5rem; font-size: .75rem; }
             .cat-icon { font-size: 1.4rem; }
 
-            .cart-modal { max-width: 100%; width: 100%; right: 0; left: 0; border-radius: 20px 20px 0 0; top: auto; bottom: 0; max-height: 85vh; }
-            .cart-panel { right: 0; left: 0; width: 100%; }
+            .cart-modal {
+                max-width: 100%; width: 100%;
+                right: 0 !important; left: 0;
+                top: auto; bottom: -100%;
+                height: auto; max-height: 85vh;
+                border-radius: 20px 20px 0 0;
+                transition: bottom .3s ease;
+            }
+            .cart-modal.open { bottom: 0 !important; }
 
             .footer-content { grid-template-columns: 1fr; gap: 1.5rem; }
 
