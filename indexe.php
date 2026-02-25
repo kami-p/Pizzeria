@@ -1266,9 +1266,12 @@ foreach ($rows as $r) {
         @media (max-width: 480px) {
             .grid { grid-template-columns: 1fr; }
             .hero-text h1 { font-size: 2.2rem; }
-            .nav-actions { gap: .5rem; }
+            .nav-actions { gap: .4rem; }
             #navUserName { display: none; }
-            .cart-btn { padding: .6rem .8rem; font-size: .85rem; }
+            .cart-btn { padding: .55rem .75rem; font-size: .85rem; }
+            #logoutBtn { font-size: 0; padding: .5rem .65rem; min-width:unset; }
+            #logoutBtn::before { content: '🚪'; font-size: 1.1rem; }
+            #loginBtn span, #loginBtn svg { /* keep as-is */ }
         }
 
         *:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
