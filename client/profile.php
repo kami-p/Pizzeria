@@ -14,7 +14,7 @@ if (empty($_SESSION['user_id'])) {
     exit;
 }
 
-// ── CHECKOUT ACTION (called via fetch from pizza-final2.php) ─────────────────
+// ── CHECKOUT ACTION (called via fetch from pizza-final2.php) ────────────────?"?
 if (($_GET['action'] ?? '') === 'checkout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Content-Type: application/json');
 
@@ -75,7 +75,7 @@ if (($_GET['action'] ?? '') === 'checkout' && $_SERVER['REQUEST_METHOD'] === 'PO
     exit;
 }
 
-// ── CANCEL ORDER ACTION ───────────────────────────────────────────────────────
+// ── CANCEL ORDER ACTION ──────────────────────────────────────────────────────?"?
 if (($_GET['action'] ?? '') === 'cancel_order' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Content-Type: application/json');
 
@@ -104,7 +104,7 @@ if (($_GET['action'] ?? '') === 'cancel_order' && $_SERVER['REQUEST_METHOD'] ===
     exit;
 }
 
-// ── CLEAR HISTORY ACTION ─────────────────────────────────────────────────────
+// ── CLEAR HISTORY ACTION ────────────────────────────────────────────────────?"?
 if (($_GET['action'] ?? '') === 'clear_history' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Content-Type: application/json');
     $userId = (int) $_SESSION['user_id'];
@@ -123,7 +123,7 @@ $userId   = (int)  $_SESSION['user_id'];
 $userName = $_SESSION['user_name']  ?? '';
 $userPhoto= $_SESSION['user_photo'] ?? null;
 
-// ── Auto-advance: en_attente → en_livraison after 3 minutes ─────────────────
+// ── Auto-advance: en_attente ??' en_livraison after 3 minutes ────────────────?"?
 $pdo->prepare('
     UPDATE commande
     SET statut_commande = \'en_livraison\'
@@ -132,7 +132,7 @@ $pdo->prepare('
       AND date_commande <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
 ')->execute([$userId]);
 
-// ── Auto-advance: en_livraison → livree after 3 more minutes (6 min total) ──
+// ── Auto-advance: en_livraison ??' livree after 3 more minutes (6 min total) ──
 $pdo->prepare('
     UPDATE commande
     SET statut_commande = \'livree\'
@@ -146,7 +146,7 @@ $stmt = $pdo->prepare('SELECT nom, prenom, email, telephone, adresse, photo FROM
 $stmt->execute([$userId]);
 $client = $stmt->fetch();
 
-// ── Fetch orders ─────────────────────────────────────────────────────────────
+// ── Fetch orders ────────────────────────────────────────────────────────────?"?
 $orders = $pdo->prepare('
     SELECT
         c.id_commande,
@@ -164,7 +164,7 @@ $orders = $pdo->prepare('
 $orders->execute([$userId]);
 $orderList = $orders->fetchAll();
 
-// ── For each order, fetch its lines ─────────────────────────────────────────
+// ── For each order, fetch its lines ────────────────────────────────────────?"?
 $orderDetails = [];
 foreach ($orderList as $order) {
     $lines = $pdo->prepare('
@@ -180,6 +180,11 @@ foreach ($orderList as $order) {
     $lines->execute([$order['id_commande']]);
     $orderDetails[$order['id_commande']] = $lines->fetchAll();
 }
+
+// ── Split into active vs history ──────────────────────────────────────────?"?
+$activeStatuses  = ['en_attente','en_livraison','confirmee','en_cours'];
+$activeOrders    = array_filter($orderList, fn($o) => in_array($o['statut_commande'], $activeStatuses));
+$historyOrders   = array_filter($orderList, fn($o) => !in_array($o['statut_commande'], $activeStatuses));
 
 $flash = '';
 // ── Handle profile update form (POST) ────────────────────────────────────────
@@ -230,18 +235,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
     }
 }
 
+$flashPw = '';
+// ── Handle password change form (POST) ──────────────────────────────────────?"?
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change_password'])) {
+    $currentPw  = $_POST['current_password']  ?? '';
+    $newPw      = $_POST['new_password']       ?? '';
+    $confirmPw  = $_POST['confirm_password']   ?? '';
+
+    // Fetch current hash
+    $row = $pdo->prepare('SELECT mot_de_passe FROM client WHERE id_client = ?');
+    $row->execute([$userId]);
+    $hash = $row->fetchColumn();
+
+    if (!password_verify($currentPw, $hash)) {
+        $flashPw = 'wrong';
+    } elseif (strlen($newPw) < 6) {
+        $flashPw = 'short';
+    } elseif ($newPw !== $confirmPw) {
+        $flashPw = 'mismatch';
+    } else {
+        $pdo->prepare('UPDATE client SET mot_de_passe = ? WHERE id_client = ?')
+            ->execute([password_hash($newPw, PASSWORD_DEFAULT), $userId]);
+        $flashPw = 'success';
+    }
+}
+
 // ── Status helpers ────────────────────────────────────────────────────────────
 function statusLabel(string $s): array {
     return match($s) {
         'en_attente'   => ['label' => 'En attente',    'color' => '#f59e0b', 'icon' => '⏳'],
-        'en_livraison' => ['label' => 'En livraison',  'color' => '#8b5cf6', 'icon' => '🛵'],
+        'en_livraison' => ['label' => 'En livraison',  'color' => '#8b5cf6', 'icon' => '🚗'],
         'confirmee'    => ['label' => 'Confirmée',     'color' => '#3b82f6', 'icon' => '✅'],
-        'en_cours'     => ['label' => 'En cours',      'color' => '#3b82f6', 'icon' => '🍕'],
+        'en_cours'     => ['label' => 'En cours',      'color' => '#3b82f6', 'icon' => '🔄'],
         'livree'       => ['label' => 'Livrée',        'color' => '#10b981', 'icon' => '✅'],
         'annulee'      => ['label' => 'Annulée',       'color' => '#ef4444', 'icon' => '❌'],
-        default        => ['label' => ucfirst($s),     'color' => '#6b7280', 'icon' => '📦'],
+        default        => ['label' => ucfirst($s),     'color' => '#6b7280', 'icon' => '❓'],
     };
 }
+
+$sessionUser    = $_SESSION['user_name']  ?? null;
+$sessionPhoto   = $_SESSION['user_photo'] ?? null;
+$basePath       = '../';
+$hideNavExtras  = false;
 ?>
 <!DOCTYPE html>
 <html lang="fr">
@@ -250,175 +285,12 @@ function statusLabel(string $s): array {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Mon Profil — Pizza House</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-<style>
-    :root { --red:#E31837; --dark:#1E1E1E; --light:#FAFAFA; }
-    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
-    body { font-family:'Poppins',sans-serif; background:#f5f5f5; color:var(--dark); min-height:100vh; }
-
-    /* ── NAV ── */
-    .top-nav {
-        background:#fff;
-        padding:.9rem 2rem;
-        display:flex; align-items:center; justify-content:space-between;
-        box-shadow:0 2px 12px rgba(0,0,0,.08);
-        position:sticky; top:0; z-index:100;
-    }
-    .top-nav .brand { font-size:1.2rem; font-weight:900; color:var(--red); text-decoration:none; display:flex; align-items:center; gap:.4rem; }
-    .top-nav .back-btn {
-        display:flex; align-items:center; gap:.4rem;
-        text-decoration:none; color:#666; font-size:.9rem; font-weight:500;
-        padding:.45rem .9rem; border-radius:20px; border:1.5px solid #ddd; transition:all .2s;
-    }
-    .top-nav .back-btn:hover { border-color:var(--red); color:var(--red); }
-
-    /* ── LAYOUT ── */
-    .container { max-width:1000px; margin:2.5rem auto; padding:0 1.2rem; display:grid; grid-template-columns:300px 1fr; gap:1.5rem; }
-    @media(max-width:740px) { .container { grid-template-columns:1fr; } }
-
-    /* ── CARD ── */
-    .card { background:#fff; border-radius:20px; box-shadow:0 4px 20px rgba(0,0,0,.07); overflow:hidden; }
-
-    /* ── PROFILE CARD ── */
-    .profile-header {
-        background:linear-gradient(135deg,var(--red),#c01020);
-        padding:2rem 1.5rem; text-align:center;
-    }
-    .profile-avatar-wrap { position:relative; display:inline-block; }
-    .profile-avatar {
-        width:100px; height:100px; border-radius:50%; object-fit:cover;
-        border:3px solid rgba(255,255,255,.5); display:block;
-    }
-    .profile-avatar-placeholder {
-        width:100px; height:100px; border-radius:50%;
-        background:rgba(255,255,255,.15); border:3px solid rgba(255,255,255,.4);
-        display:flex; align-items:center; justify-content:center; font-size:2.8rem;
-    }
-    .profile-name { color:#fff; font-size:1.1rem; font-weight:700; margin-top:.8rem; }
-    .profile-email { color:rgba(255,255,255,.75); font-size:.82rem; margin-top:.2rem; }
-
-    .profile-body { padding:1.5rem; }
-    .profile-body h3 { font-size:.95rem; font-weight:700; color:var(--dark); margin-bottom:1rem; padding-bottom:.5rem; border-bottom:2px solid #f0f0f0; }
-
-    .form-group { margin-bottom:1rem; }
-    .form-group label { display:block; font-size:.78rem; font-weight:600; color:#666; margin-bottom:.35rem; text-transform:uppercase; letter-spacing:.04em; }
-    .form-group input {
-        width:100%; padding:.6rem .9rem; border:1.5px solid #e5e5e5; border-radius:10px;
-        font-family:'Poppins',sans-serif; font-size:.9rem; color:var(--dark); outline:none;
-        transition:border-color .2s;
-    }
-    .form-group input:focus { border-color:var(--red); }
-
-    /* avatar picker in form */
-    .form-avatar-row { display:flex; align-items:center; gap:1rem; margin-bottom:1rem; }
-    .form-avatar-preview {
-        width:64px; height:64px; border-radius:50%; object-fit:cover;
-        border:2.5px dashed #ddd; cursor:pointer;
-        display:flex; align-items:center; justify-content:center;
-        overflow:hidden; flex-shrink:0; transition:border-color .2s;
-    }
-    .form-avatar-preview:hover { border-color:var(--red); }
-    .form-avatar-preview img { width:100%; height:100%; object-fit:cover; display:none; }
-    .form-avatar-hint { font-size:.78rem; color:#aaa; }
-    .form-avatar-change { font-size:.8rem; color:var(--red); cursor:pointer; font-weight:600; }
-
-    .save-btn {
-        width:100%; padding:.75rem; background:var(--red); color:#fff; border:none;
-        border-radius:12px; font-family:'Poppins',sans-serif; font-size:.95rem; font-weight:700;
-        cursor:pointer; transition:background .2s;
-    }
-    .save-btn:hover { background:#c01020; }
-
-    .flash { padding:.7rem 1rem; border-radius:10px; font-size:.85rem; font-weight:500; margin-bottom:1rem; }
-    .flash.success { background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; }
-    .flash.error   { background:#fef2f2; color:#991b1b; border:1px solid #fca5a5; }
-
-    /* ── ORDERS ── */
-    .orders-panel { display:flex; flex-direction:column; gap:1rem; }
-    .orders-header { padding:1.4rem 1.5rem 0; display:flex; align-items:flex-start; justify-content:space-between; }
-    .orders-header-left h2 { font-size:1.1rem; font-weight:800; }
-    .orders-header-left p  { font-size:.82rem; color:#999; margin-top:.2rem; }
-    .clear-history-btn {
-        display:inline-flex; align-items:center; gap:.3rem; flex-shrink:0; margin-top:.15rem;
-        padding:.32rem .75rem; border-radius:20px; font-size:.76rem; font-weight:600;
-        border:1.5px solid #d1d5db; color:#9ca3af; background:transparent;
-        cursor:pointer; transition:all .18s; font-family:'Poppins',sans-serif;
-    }
-    .clear-history-btn:hover { border-color:#ef4444; color:#ef4444; }
-    .clear-history-btn:disabled { opacity:.4; cursor:not-allowed; }
-
-    .order-card { margin:0 1rem 1rem; border:1.5px solid #f0f0f0; border-radius:14px; overflow:hidden; transition:box-shadow .2s; }
-    .order-card:hover { box-shadow:0 4px 16px rgba(0,0,0,.08); }
-    .order-card-head {
-        display:flex; justify-content:space-between; align-items:center;
-        padding:.85rem 1.1rem; background:#fafafa; cursor:pointer; user-select:none;
-    }
-    .order-meta { display:flex; flex-direction:column; gap:.15rem; }
-    .order-id   { font-weight:700; font-size:.92rem; }
-    .order-date { font-size:.77rem; color:#aaa; }
-    .order-status-pill {
-        display:inline-flex; align-items:center; gap:.3rem;
-        padding:.3rem .75rem; border-radius:20px; font-size:.78rem; font-weight:600; color:#fff;
-    }
-    .order-right { display:flex; align-items:center; gap:.8rem; }
-    .order-total { font-weight:800; font-size:.95rem; color:var(--red); }
-    .order-chevron { color:#bbb; font-size:.8rem; transition:transform .25s; }
-    .order-card.open .order-chevron { transform:rotate(180deg); }
-    .cancel-btn {
-        display:inline-flex; align-items:center; gap:.3rem;
-        padding:.28rem .7rem; border-radius:20px; font-size:.76rem; font-weight:600;
-        border:1.5px solid #ef4444; color:#ef4444; background:transparent;
-        cursor:pointer; transition:all .18s; font-family:'Poppins',sans-serif;
-    }
-    .cancel-btn:hover { background:#ef4444; color:#fff; }
-    .cancel-btn:disabled { opacity:.45; cursor:not-allowed; }
-
-    .order-lines { display:none; border-top:1px solid #f0f0f0; }
-    .order-card.open .order-lines { display:block; }
-    .order-line {
-        display:flex; justify-content:space-between; align-items:center;
-        padding:.6rem 1.1rem; border-bottom:1px solid #fafafa; font-size:.85rem;
-    }
-    .order-line:last-child { border-bottom:none; }
-    .order-line-name { color:#444; }
-    .order-line-qty  { color:#aaa; font-size:.78rem; }
-    .order-line-price{ font-weight:600; color:var(--dark); }
-
-    .order-delivery { padding:.75rem 1.1rem; background:#fffbf0; font-size:.82rem; color:#666; display:flex; gap:.6rem; align-items:flex-start; }
-    .no-orders { text-align:center; padding:3rem 1rem; color:#bbb; }
-    .no-orders span { font-size:3rem; display:block; margin-bottom:.8rem; }
-
-    /* ── RESPONSIVE ── */
-    @media(max-width:740px) {
-        .top-nav { padding:.7rem 1rem; }
-        .top-nav .brand { font-size:1rem; }
-        .top-nav .back-btn { font-size:.82rem; padding:.35rem .7rem; }
-        .container { margin:1rem auto; padding:0 .8rem; gap:1rem; }
-        .profile-header { padding:1.5rem 1rem; }
-        .profile-avatar { width:80px; height:80px; }
-        .profile-name { font-size:1.1rem; }
-        .card-body { padding:1rem; }
-        .form-avatar-row { flex-direction:column; align-items:flex-start; gap:.6rem; }
-        .order-card-head { flex-wrap:wrap; gap:.5rem; }
-        .order-total { font-size:.9rem; }
-        .order-lines { padding:.5rem .8rem; }
-    }
-    @media(max-width:480px) {
-        .top-nav { gap:.5rem; }
-        .top-nav .brand span { display:none; }
-        .container { grid-template-columns:1fr; }
-        .flash { font-size:.82rem; padding:.5rem .8rem; }
-        .order-id, .order-date { font-size:.82rem; }
-        .cancel-btn { font-size:.76rem; padding:.3rem .7rem; }
-    }
-</style>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Poppins:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/profile.css">
 </head>
 <body>
 
-<nav class="top-nav">
-    <a href="../indexe.php" class="brand">🍕 PIZZA HOUSE</a>
-    <a href="../indexe.php" class="back-btn">&#8592; Retour au menu</a>
-</nav>
+<?php include __DIR__ . '/../includes/header.php'; ?>
 
 <div class="container">
 
@@ -484,32 +356,71 @@ function statusLabel(string $s): array {
                 </form>
             </div>
         </div>
+
+        <!-- ── Password change card ── -->
+        <div class="card" style="margin-top:1.2rem">
+            <div class="profile-body">
+                <h3>🔒 Changer le mot de passe</h3>
+
+                <?php if ($flashPw === 'success'): ?>
+                    <div class="flash success">✅ Mot de passe modifié avec succès !</div>
+                <?php elseif ($flashPw === 'wrong'): ?>
+                    <div class="flash error">❌ Mot de passe actuel incorrect.</div>
+                <?php elseif ($flashPw === 'short'): ?>
+                    <div class="flash error">❌ Le nouveau mot de passe doit contenir au moins 6 caractères.</div>
+                <?php elseif ($flashPw === 'mismatch'): ?>
+                    <div class="flash error">❌ Les deux nouveaux mots de passe ne correspondent pas.</div>
+                <?php endif; ?>
+
+                <form method="POST">
+                    <div class="form-group">
+                        <label>Mot de passe actuel</label>
+                        <div class="pw-wrap">
+                            <input type="password" name="current_password" id="pwCurrent" required autocomplete="current-password">
+                            <button type="button" class="pw-eye" onclick="togglePw('pwCurrent',this)">👁</button>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Nouveau mot de passe</label>
+                        <div class="pw-wrap">
+                            <input type="password" name="new_password" id="pwNew" required autocomplete="new-password" minlength="6">
+                            <button type="button" class="pw-eye" onclick="togglePw('pwNew',this)">👁</button>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Confirmer le nouveau mot de passe</label>
+                        <div class="pw-wrap">
+                            <input type="password" name="confirm_password" id="pwConfirm" required autocomplete="new-password">
+                            <button type="button" class="pw-eye" onclick="togglePw('pwConfirm',this)">👁</button>
+                        </div>
+                    </div>
+                    <button type="submit" name="change_password" class="save-btn">🔒 Modifier le mot de passe</button>
+                </form>
+            </div>
+        </div>
     </div>
 
     <!-- ── RIGHT: Orders ── -->
     <div>
         <div class="card">
+
+            <!-- Active orders -->
             <div class="orders-header">
                 <div class="orders-header-left">
-                    <h2>📦 Mes commandes</h2>
-                    <p id="orderCount"><?= count($orderList) ?> commande<?= count($orderList) !== 1 ? 's' : '' ?> au total</p>
+                    <h2>📋 Mes commandes</h2>
+                    <p id="activeOrderCount"><?= count($activeOrders) ?> commande<?= count($activeOrders) !== 1 ? 's' : '' ?> en cours</p>
                 </div>
-                <?php if (!empty($orderList)): ?>
-                <button class="clear-history-btn" id="clearHistoryBtn" onclick="clearHistory()" title="Supprime uniquement les commandes livrées ou annulées">
-                    🗑️ Vider l'historique
-                </button>
-                <?php endif; ?>
             </div>
-            <div class="orders-panel" style="padding:.8rem 0 .5rem">
-                <?php if (empty($orderList)): ?>
+            <div class="orders-panel" id="activePanel" style="padding:.8rem 0 .5rem">
+                <?php if (empty($activeOrders)): ?>
                     <div class="no-orders">
                         <span>🛒</span>
-                        <p>Aucune commande pour le moment.</p>
+                        <p>Aucune commande en cours.</p>
                         <a href="../indexe.php" style="color:var(--red);font-weight:600;font-size:.9rem;text-decoration:none">Commander maintenant →</a>
                     </div>
                 <?php else: ?>
-                    <?php foreach ($orderList as $order):
-                        $st = statusLabel($order['statut_commande']);
+                    <?php foreach ($activeOrders as $order):
+                        $st    = statusLabel($order['statut_commande']);
                         $lines = $orderDetails[$order['id_commande']] ?? [];
                     ?>
                     <div class="order-card" onclick="this.classList.toggle('open')">
@@ -524,7 +435,7 @@ function statusLabel(string $s): array {
                                 <?php if ($order['statut_commande'] === 'en_attente'): ?>
                                 <button class="cancel-btn" onclick="event.stopPropagation(); cancelOrder(this, <?= $order['id_commande'] ?>)">✕ Annuler</button>
                                 <?php endif; ?>
-                                <span class="order-chevron">▼</span>
+                                <span class="order-chevron">›</span>
                             </div>
                         </div>
                         <div class="order-lines">
@@ -539,7 +450,7 @@ function statusLabel(string $s): array {
                             <?php endforeach; ?>
                             <?php if ($order['adresse_livraison']): ?>
                             <div class="order-delivery">
-                                🛵 <span>Livraison : <?= htmlspecialchars($order['adresse_livraison']) ?>
+                                🚗 <span>Livraison : <?= htmlspecialchars($order['adresse_livraison']) ?>
                                 <?php if ($order['statut_livraison']): ?>
                                  — <strong><?= htmlspecialchars($order['statut_livraison']) ?></strong>
                                 <?php endif; ?></span>
@@ -550,93 +461,67 @@ function statusLabel(string $s): array {
                     <?php endforeach; ?>
                 <?php endif; ?>
             </div>
+
+            <!-- History toggle -->
+            <?php if (!empty($historyOrders)): ?>
+            <div class="history-section">
+                <button class="history-toggle-btn" id="historyToggleBtn" onclick="toggleHistory()">
+                    <span class="htb-left">
+                        📜 Historique des commandes
+                        <span class="htb-count"><?= count($historyOrders) ?></span>
+                    </span>
+                    <span class="htb-arrow">▼</span>
+                </button>
+                <div class="history-body" id="historyBody">
+                    <?php foreach ($historyOrders as $order):
+                        $st    = statusLabel($order['statut_commande']);
+                        $lines = $orderDetails[$order['id_commande']] ?? [];
+                    ?>
+                    <div class="order-card" onclick="this.classList.toggle('open')">
+                        <div class="order-card-head">
+                            <div class="order-meta">
+                                <span class="order-id">#<?= $order['id_commande'] ?></span>
+                                <span class="order-date"><?= date('d/m/Y H:i', strtotime($order['date_commande'])) ?></span>
+                            </div>
+                            <div class="order-right">
+                                <span class="order-status-pill" style="background:<?= $st['color'] ?>"><?= $st['icon'] ?> <?= $st['label'] ?></span>
+                                <span class="order-total"><?= number_format($order['total'], 2) ?> DH</span>
+                                <span class="order-chevron">›</span>
+                            </div>
+                        </div>
+                        <div class="order-lines">
+                            <?php foreach ($lines as $line): ?>
+                            <div class="order-line">
+                                <div>
+                                    <div class="order-line-name"><?= htmlspecialchars($line['nom_produit'] ?? 'Article') ?></div>
+                                    <div class="order-line-qty">x<?= $line['quantite'] ?></div>
+                                </div>
+                                <div class="order-line-price"><?= number_format($line['prix_unitaire'] * $line['quantite'], 2) ?> DH</div>
+                            </div>
+                            <?php endforeach; ?>
+                            <?php if ($order['adresse_livraison']): ?>
+                            <div class="order-delivery">
+                                🚗 <span>Livraison : <?= htmlspecialchars($order['adresse_livraison']) ?>
+                                <?php if ($order['statut_livraison']): ?>
+                                 — <strong><?= htmlspecialchars($order['statut_livraison']) ?></strong>
+                                <?php endif; ?></span>
+                            </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <?php endforeach; ?>
+
+                </div>
+            </div>
+            <?php endif; ?>
+
         </div>
     </div>
 
 </div>
 
-<script>
-    // Clear history (livree + annulee orders only)
-    function clearHistory() {
-        if (!confirm('Supprimer toutes les commandes livrées et annulées de l\'historique ?')) return;
-        const btn = document.getElementById('clearHistoryBtn');
-        btn.disabled = true;
-        fetch('profile.php?action=clear_history', { method: 'POST' })
-            .then(r => r.json())
-            .then(data => {
-                if (data.ok) {
-                    // Remove all order-card elements whose pill is Livrée or Annulée
-                    document.querySelectorAll('.order-card').forEach(card => {
-                        const pill = card.querySelector('.order-status-pill');
-                        if (pill && (pill.textContent.includes('Livrée') || pill.textContent.includes('Annulée') || pill.textContent.includes('Annulé'))) {
-                            card.remove();
-                        }
-                    });
-                    // Update counter
-                    const remaining = document.querySelectorAll('.order-card').length;
-                    const countEl = document.getElementById('orderCount');
-                    if (countEl) countEl.textContent = remaining + ' commande' + (remaining !== 1 ? 's' : '') + ' au total';
-                    // If nothing left, swap panel to empty state
-                    if (remaining === 0) {
-                        const panel = document.querySelector('.orders-panel');
-                        panel.innerHTML = '<div class="no-orders"><span>🛒</span><p>Aucune commande pour le moment.</p><a href="../indexe.php" style="color:var(--red);font-weight:600;font-size:.9rem;text-decoration:none">Commander maintenant →</a></div>';
-                        if (btn) btn.remove();
-                    } else {
-                        btn.disabled = false;
-                    }
-                } else {
-                    alert('Erreur lors de la suppression.');
-                    btn.disabled = false;
-                }
-            })
-            .catch(() => { alert('Erreur réseau.'); btn.disabled = false; });
-    }
+    <?php include __DIR__ . '/../includes/footer.php'; ?>
 
-    // Cancel order
-    function cancelOrder(btn, orderId) {
-        if (!confirm('Annuler la commande #' + orderId + ' ?')) return;
-        btn.disabled = true;
-        btn.textContent = '...';
-        fetch('profile.php?action=cancel_order', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id_commande: orderId })
-        })
-        .then(r => r.json())
-        .then(data => {
-            if (data.ok) {
-                // Update the pill and remove the cancel button without a full reload
-                const card = btn.closest('.order-card');
-                const pill = card.querySelector('.order-status-pill');
-                pill.style.background = '#ef4444';
-                pill.textContent = '❌ Annulée';
-                btn.remove();
-            } else {
-                alert(data.error || 'Impossible d\'annuler cette commande.');
-                btn.disabled = false;
-                btn.textContent = '✕ Annuler';
-            }
-        })
-        .catch(() => {
-            alert('Erreur réseau.');
-            btn.disabled = false;
-            btn.textContent = '✕ Annuler';
-        });
-    }
-
-    // Profile photo preview
-    document.getElementById('profilePhotoInput').addEventListener('change', function() {
-        if (!this.files || !this.files[0]) return;
-        const reader = new FileReader();
-        reader.onload = e => {
-            const img = document.getElementById('formAvatarImg');
-            img.src = e.target.result;
-            img.style.display = 'block';
-            const placeholder = document.querySelector('#formAvatarPreview span');
-            if (placeholder) placeholder.style.display = 'none';
-        };
-        reader.readAsDataURL(this.files[0]);
-    });
-</script>
+    <script src="../js/profile.js"></script>
 </body>
 </html>
