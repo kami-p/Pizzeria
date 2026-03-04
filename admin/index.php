@@ -149,7 +149,7 @@ if ($isAdmin) {
     if ($page === 'avis') {
         $avis_list = $pdo->query("
             SELECT a.id_avis, a.note, a.commentaire, a.date_avis,
-                   COALESCE(c.prenom, a.nom_affiche, 'Anonyme') AS auteur,
+                   COALESCE(c.prenom, 'Anonyme') AS auteur,
                    p.nom_pizza
             FROM avis a
             LEFT JOIN client c ON c.id_client = a.id_client
