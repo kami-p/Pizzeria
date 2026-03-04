@@ -69,7 +69,7 @@ foreach ($rows as $r) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pizza House - Restaurant Pizzeria</title>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Poppins:wght@300;400;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/indexe.css">
+    <link rel="stylesheet" href="css/indexe.css?v=<?= filemtime(__DIR__.'/css/indexe.css') ?>">
 </head>
 <body>
 
@@ -408,7 +408,7 @@ foreach ($rows as $r) {
         const pizzas = <?php echo json_encode($menuItems, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
         var pzLoggedInUser = <?php echo $sessionUser ? json_encode($sessionUser) : 'null'; ?>;
     </script>
-    <script src="js/indexe.js?v=3"></script>
+    <script src="js/indexe.js?v=<?= filemtime(__DIR__.'/js/indexe.js') ?>"></script>
 
 </body>
 </html>

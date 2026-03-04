@@ -108,11 +108,26 @@
                     }, 400);
                     return;
                 }
-                // Open payment modal instead of placing order directly
                 this.closeCart();
-                document.getElementById('payTotalDisplay').textContent = this.getTotal() + ' DH';
-                selectPayMethod('cash'); // reset to default
-                document.getElementById('payOverlay').classList.add('show');
+                const loading = document.getElementById('loading');
+                if (loading) loading.classList.add('show');
+                fetch('client/profile.php?action=checkout', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ methode: 'cash' })
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.ok) {
+                        this.items = [];
+                        this.updateUI();
+                        this.showToast('✅ Commande #' + data.id_commande + ' confirmée! 💵 Paiement à la livraison • Livraison dans ~3 min 🛵', 'success');
+                    } else {
+                        this.showToast('❌ ' + (data.error || 'Erreur'), 'error');
+                    }
+                })
+                .catch(() => this.showToast('❌ Erreur réseau, réessayez.', 'error'))
+                .finally(() => { if (loading) loading.classList.remove('show'); });
             }
         }
 
@@ -185,8 +200,10 @@
         // Mobile menu
         const menuToggle = document.getElementById('menuToggle');
         const navLinks = document.getElementById('navLinks');
-        menuToggle.addEventListener('click', () => { menuToggle.classList.toggle('active'); navLinks.classList.toggle('active'); });
-        navLinks.querySelectorAll('a').forEach(l => l.addEventListener('click', () => { menuToggle.classList.remove('active'); navLinks.classList.remove('active'); }));
+        if (menuToggle && navLinks) {
+            menuToggle.addEventListener('click', () => { menuToggle.classList.toggle('active'); navLinks.classList.toggle('active'); });
+            navLinks.querySelectorAll('a').forEach(l => l.addEventListener('click', () => { menuToggle.classList.remove('active'); navLinks.classList.remove('active'); }));
+        }
 
         // Size Modal
         let selectedPizza = null;

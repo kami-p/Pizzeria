@@ -62,25 +62,10 @@ $hideNavExtras = $hideNavExtras ?? false;
                 </button>
                 <?php endif; ?>
 
-                <!-- Mobile hamburger -->
-                <div class="menu-toggle" id="menuToggle" aria-label="Toggle menu" role="button" tabindex="0">
-                    <span></span><span></span><span></span>
-                </div>
+
             </div><!-- /nav-right -->
 
-            <!-- Mobile nav drawer -->
-            <ul class="nav-links" id="navLinks">
-                <li class="mobile-user-li" id="mobileUserLi" style="display:<?php echo $sessionUser ? 'list-item' : 'none'; ?>">
-                    <a href="<?= $basePath ?>client/profile.php" style="display:flex;align-items:center;gap:8px;text-decoration:none;">
-                        <img id="navAvatarMobile" src="<?php echo $sessionPhoto ? htmlspecialchars($basePath . $sessionPhoto) : ''; ?>" alt="avatar"
-                            style="width:32px;height:32px;border-radius:50%;object-fit:cover;border:2px solid var(--red);<?php echo ($sessionUser && $sessionPhoto) ? '' : 'display:none;'; ?>">
-                        <span style="font-weight:700;color:var(--red)"><?php echo $sessionUser ? htmlspecialchars($sessionUser) : ''; ?></span>
-                    </a>
-                </li>
-                <li class="mobile-logout-li" id="mobileLogoutLi" style="display:<?php echo $sessionUser ? 'list-item' : 'none'; ?>">
-                    <button id="logoutBtnMobile" style="background:none;border:2px solid var(--red);color:var(--red);padding:.5rem 1.2rem;border-radius:25px;font-family:'Poppins',sans-serif;font-weight:700;font-size:.9rem;cursor:pointer;width:100%">🚪 Déconnexion</button>
-                </li>
-            </ul>
+
         </nav>
     </header>
 

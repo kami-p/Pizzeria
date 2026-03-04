@@ -95,7 +95,7 @@ if ($action === 'get_avis') {
     global $pdo;
     $stmt = $pdo->prepare('
         SELECT
-            COALESCE(c.prenom, a.nom_affiche) AS nom,
+            COALESCE(c.prenom, \'Anonyme\') AS nom,
             a.note,
             a.commentaire,
             a.date_avis

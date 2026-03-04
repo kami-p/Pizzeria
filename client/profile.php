@@ -10,7 +10,7 @@ if (empty($_SESSION['user_id'])) {
         echo json_encode(['ok' => false, 'error' => 'Non connecté']);
         exit;
     }
-    header('Location: ../index.php');
+    header('Location: /index.php');
     exit;
 }
 
@@ -60,9 +60,9 @@ if (($_GET['action'] ?? '') === 'checkout' && $_SERVER['REQUEST_METHOD'] === 'PO
 
         // Insert payment record
         $pdo->prepare('
-            INSERT INTO paiement (id_commande, date_paiement, montant, methode)
-            VALUES (?, NOW(), ?, ?)
-        ')->execute([$orderId, $total, $methode]);
+            INSERT INTO paiement (id_commande, date_paiement, montant)
+            VALUES (?, NOW(), ?)
+        ')->execute([$orderId, $total]);
 
         $pdo->commit();
         $_SESSION['cart'] = [];
@@ -286,7 +286,7 @@ $hideNavExtras  = false;
 <title>Mon Profil — Pizza House</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Poppins:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../css/profile.css">
+<link rel="stylesheet" href="../css/profile.css?v=<?= filemtime(__DIR__.'/../css/profile.css') ?>">
 </head>
 <body>
 
@@ -416,7 +416,7 @@ $hideNavExtras  = false;
                     <div class="no-orders">
                         <span>🛒</span>
                         <p>Aucune commande en cours.</p>
-                        <a href="../index.php" style="color:var(--red);font-weight:600;font-size:.9rem;text-decoration:none">Commander maintenant →</a>
+                        <a href="/index.php" style="color:var(--red);font-weight:600;font-size:.9rem;text-decoration:none">Commander maintenant →</a>
                     </div>
                 <?php else: ?>
                     <?php foreach ($activeOrders as $order):
@@ -522,6 +522,6 @@ $hideNavExtras  = false;
 
     <?php include __DIR__ . '/../includes/footer.php'; ?>
 
-    <script src="../js/profile.js"></script>
+    <script src="../js/profile.js?v=<?= filemtime(__DIR__.'/../js/profile.js') ?>"></script>
 </body>
 </html>

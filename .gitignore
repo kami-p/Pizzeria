@@ -1,0 +1,24 @@
+# Database credentials
+db_config.php
+
+# FTP credentials
+smartftp.json
+
+# Database dump (contains sensitive structure/data)
+*.sql
+
+# User uploaded files
+uploads/
+
+# PHP error logs
+*.log
+error_log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor files
+.vscode/
+*.swp
+*.swo

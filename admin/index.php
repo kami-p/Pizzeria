@@ -178,7 +178,7 @@ function stBadge(string $s): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Admin — Pizza House</title>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../css/admin.css">
+<link rel="stylesheet" href="../css/admin.css?v=<?= filemtime(__DIR__.'/../css/admin.css') ?>">
 </head>
 <body>
 
@@ -496,6 +496,6 @@ function stBadge(string $s): string {
 </div><!-- /shell -->
 
 <?php endif; ?>
-<script src="../js/admin.js"></script>
+<script src="../js/admin.js?v=<?= filemtime(__DIR__.'/../js/admin.js') ?>"></script>
 </body>
 </html>

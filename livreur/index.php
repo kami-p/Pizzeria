@@ -134,7 +134,7 @@ if ($isLivreur) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Espace Livreur — Pizza House</title>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../css/livreur.css">
+<link rel="stylesheet" href="../css/livreur.css?v=<?= filemtime(__DIR__.'/../css/livreur.css') ?>">
 </head>
 <body>
 
@@ -292,7 +292,7 @@ if ($isLivreur) {
 </div><!-- /content -->
 
 
-<script src="../js/livreur.js"></script>
+<script src="../js/livreur.js?v=<?= filemtime(__DIR__.'/../js/livreur.js') ?>"></script>
 <?php endif; ?>
 </body>
 </html>
