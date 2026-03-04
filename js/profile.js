@@ -61,24 +61,24 @@
 
     // ── Header buttons (shared header on profile page) ──
     const cartBtn = document.getElementById('cartBtn');
-    if (cartBtn) cartBtn.addEventListener('click', () => { window.location.href = '../indexe.php'; });
+    if (cartBtn) cartBtn.addEventListener('click', () => { window.location.href = '../index.php'; });
 
     const logoutBtn = document.getElementById('logoutBtn');
     if (logoutBtn) {
         logoutBtn.addEventListener('click', async () => {
             await fetch('../client/auth.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'logout'}) });
-            window.location.href = '../indexe.php';
+            window.location.href = '../index.php';
         });
     }
     const logoutBtnMobile = document.getElementById('logoutBtnMobile');
     if (logoutBtnMobile) {
         logoutBtnMobile.addEventListener('click', async () => {
             await fetch('../client/auth.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'logout'}) });
-            window.location.href = '../indexe.php';
+            window.location.href = '../index.php';
         });
     }
     const loginBtn = document.getElementById('loginBtn');
-    if (loginBtn) loginBtn.addEventListener('click', () => { window.location.href = '../indexe.php'; });
+    if (loginBtn) loginBtn.addEventListener('click', () => { window.location.href = '../index.php'; });
 
     // Mobile menu toggle
     const menuToggle = document.getElementById('menuToggle');

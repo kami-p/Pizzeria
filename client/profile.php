@@ -10,7 +10,7 @@ if (empty($_SESSION['user_id'])) {
         echo json_encode(['ok' => false, 'error' => 'Non connecté']);
         exit;
     }
-    header('Location: ../indexe.php');
+    header('Location: ../index.php');
     exit;
 }
 
@@ -416,7 +416,7 @@ $hideNavExtras  = false;
                     <div class="no-orders">
                         <span>🛒</span>
                         <p>Aucune commande en cours.</p>
-                        <a href="../indexe.php" style="color:var(--red);font-weight:600;font-size:.9rem;text-decoration:none">Commander maintenant →</a>
+                        <a href="../index.php" style="color:var(--red);font-weight:600;font-size:.9rem;text-decoration:none">Commander maintenant →</a>
                     </div>
                 <?php else: ?>
                     <?php foreach ($activeOrders as $order):

@@ -30,9 +30,9 @@ $hideNavExtras = $hideNavExtras ?? false;
                             <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
                             Profil
                         </a>
-                        <a class="nav-dd-item" href="<?= $basePath ?>indexe.php#accueil" role="menuitem">🏠 Accueil</a>
-                        <a class="nav-dd-item" href="<?= $basePath ?>indexe.php#menu" role="menuitem">🍕 Menu</a>
-                        <a class="nav-dd-item" href="<?= $basePath ?>indexe.php#contact" role="menuitem">📞 Contact</a>
+                        <a class="nav-dd-item" href="<?= $basePath ?>index.php#accueil" role="menuitem">🏠 Accueil</a>
+                        <a class="nav-dd-item" href="<?= $basePath ?>index.php#menu" role="menuitem">🍕 Menu</a>
+                        <a class="nav-dd-item" href="<?= $basePath ?>index.php#contact" role="menuitem">📞 Contact</a>
                         <div class="nav-dd-divider"></div>
                         <button class="nav-dd-item nav-dd-logout" id="dropdownLogoutBtn" role="menuitem">🚪 Déconnexion</button>
                     </div>
@@ -50,7 +50,7 @@ $hideNavExtras = $hideNavExtras ?? false;
 
             <!-- CENTER: logo -->
             <div class="logo">
-                <a href="<?= $basePath ?>indexe.php"><img src="<?= $basePath ?>uploads/logo.png" alt="Pizza House" style="height:48px;width:auto;display:block;"></a>
+                <a href="<?= $basePath ?>index.php"><img src="<?= $basePath ?>uploads/logo.png" alt="Pizza House" style="height:48px;width:auto;display:block;"></a>
             </div>
 
             <!-- RIGHT: cart -->
