@@ -138,7 +138,17 @@
             const title = document.getElementById('menuTitle');
             const titles = { all:'Notre Menu', pizza:'Nos Pizzas', boissons:'Nos Boissons', promotions:'Nos Promotions' };
             title.textContent = titles[category] || 'Notre Menu';
-            const items = category === 'all' ? pizzas : pizzas.filter(p => p.category === category);
+
+            // Promos tab  → only discounted pizzas (badge set by server)
+            // Pizzas tab  → only pizzas WITHOUT a discount
+            // All tab     → everything
+            const items = category === 'all'
+                ? pizzas
+                : category === 'promotions'
+                    ? pizzas.filter(p => p.category === 'pizza' && p.badge)
+                    : category === 'pizza'
+                        ? pizzas.filter(p => p.category === 'pizza' && !p.badge)
+                        : pizzas.filter(p => p.category === category);
             if (!items.length) { grid.innerHTML = '<p style="text-align:center;grid-column:1/-1;color:#999">Aucun produit</p>'; return; }
             grid.innerHTML = items.map(function(item) {
                 var badge = item.badge ? '<div class="card-badge">'+item.badge+'</div>' : '';
@@ -455,6 +465,18 @@
                 location.reload();
             });
         }
+        const dropdownLogoutBtn = document.getElementById('dropdownLogoutBtn');
+        if (dropdownLogoutBtn) {
+            dropdownLogoutBtn.addEventListener('click', async () => {
+                // Check if livreur session exists
+                if (window.location.pathname.includes('/livreur/')) {
+                    window.location.href = 'index.php?logout=1';
+                } else {
+                    await fetch('client/auth.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'logout'}) });
+                    location.reload();
+                }
+            });
+        }
 
 
         // ── PIZZA REVIEWS DATA ──
@@ -582,11 +604,11 @@
                 }
                 function buildReviewHTML(r) {
                     var stars = '';
-                    for(var i=1;i<=5;i++) stars += i<=r.note ? '★' : '☆';
+                    for(var i=1;i<=5;i++) stars += i<=r.note ? '\u2605' : '\u2606';
                     var d = new Date(r.date_avis);
                     var dateStr = d.toLocaleDateString('fr-FR', {day:'numeric', month:'long', year:'numeric'});
                     return '<div class="pz-review">'
-                        + '<div class="pz-review-top"><span class="pz-review-author">👤 '+r.nom+'</span><span class="pz-review-stars">'+stars+'</span></div>'
+                        + '<div class="pz-review-top"><span class="pz-review-author">\u{1F464} '+r.nom+'</span><span class="pz-review-stars">'+stars+'</span></div>'
                         + '<p class="pz-review-text">'+r.commentaire+'</p>'
                         + '<div class="pz-review-date">'+dateStr+'</div>'
                         + '</div>';

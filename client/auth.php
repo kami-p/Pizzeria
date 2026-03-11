@@ -35,6 +35,9 @@ if ($action === 'login') {
         resp(false, 'Email ou mot de passe incorrect.');
     }
 
+    // Clear any livreur session data
+    unset($_SESSION['livreur_id'], $_SESSION['livreur_email'], $_SESSION['livreur_zone']);
+    
     $_SESSION['user_id']    = $user['id_client'];
     $_SESSION['user_name']  = $user['prenom'] . ' ' . $user['nom'];
     $_SESSION['user_photo'] = $user['photo'];
@@ -82,6 +85,9 @@ if ($action === 'register') {
     );
     $ins->execute([$nom, $prenom, $email, $hash, $telephone, $adresse, $photoPath]);
 
+    // Clear any livreur session data
+    unset($_SESSION['livreur_id'], $_SESSION['livreur_email'], $_SESSION['livreur_zone']);
+    
     $_SESSION['user_id']    = (int) $pdo->lastInsertId();
     $_SESSION['user_name']  = $prenom . ' ' . $nom;
     $_SESSION['user_photo'] = $photoPath;

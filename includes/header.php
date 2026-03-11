@@ -5,6 +5,9 @@
 // $hideNavExtras  — bool         true to hide profile link, name & cart button
 $basePath      = $basePath      ?? '';
 $hideNavExtras = $hideNavExtras ?? false;
+$isLivreur     = !empty($_SESSION['livreur_id']);
+$profileLink   = $isLivreur ? $basePath . 'livreur/profile.php' : $basePath . 'client/profile.php';
+$dashboardLink = $isLivreur ? $basePath . 'livreur/index.php' : null;
 ?>
     <header>
         <nav>
@@ -26,12 +29,17 @@ $hideNavExtras = $hideNavExtras ?? false;
                         <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14"><path d="M6 9l6 6 6-6"/></svg>
                     </button>
                     <div class="nav-dropdown" id="navDropdown" role="menu">
-                        <a class="nav-dd-item" href="<?= $basePath ?>client/profile.php" role="menuitem">
+                        <a class="nav-dd-item" href="<?= $profileLink ?>" role="menuitem">
                             <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
                             Profil
                         </a>
+                        <?php if ($dashboardLink): ?>
+                        <a class="nav-dd-item" href="<?= $dashboardLink ?>" role="menuitem">🚗 Tableau de bord</a>
+                        <?php endif; ?>
                         <a class="nav-dd-item" href="<?= $basePath ?>index.php#accueil" role="menuitem">🏠 Accueil</a>
+                        <?php if (!$isLivreur): ?>
                         <a class="nav-dd-item" href="<?= $basePath ?>index.php#menu" role="menuitem">🍕 Menu</a>
+                        <?php endif; ?>
                         <a class="nav-dd-item" href="<?= $basePath ?>index.php#contact" role="menuitem">📞 Contact</a>
                         <div class="nav-dd-divider"></div>
                         <button class="nav-dd-item nav-dd-logout" id="dropdownLogoutBtn" role="menuitem">🚪 Déconnexion</button>
@@ -157,11 +165,15 @@ $hideNavExtras = $hideNavExtras ?? false;
             }
         });
 
-        // Wire dropdown logout to the existing logout button logic
+        // Wire dropdown logout
         if (ddLogout) {
             ddLogout.addEventListener('click', function() {
-                var realLogout = document.getElementById('logoutBtn');
-                if (realLogout) realLogout.click();
+                <?php if ($isLivreur): ?>
+                window.location.href = '<?= $basePath ?>livreur/index.php?logout=1';
+                <?php else: ?>
+                fetch('<?= $basePath ?>client/auth.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'logout'}) })
+                    .then(function() { window.location.href = '<?= $basePath ?>index.php'; });
+                <?php endif; ?>
             });
         }
     })();

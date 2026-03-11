@@ -52,6 +52,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['livreur_login'])) {
     $stmt->execute([$email]);
     $row = $stmt->fetch();
     if ($row && password_verify($pass, $row['mot_de_passe'])) {
+        // Clear any client session data
+        unset($_SESSION['user_id'], $_SESSION['user_name'], $_SESSION['user_photo'], $_SESSION['cart']);
+        
         $_SESSION['livreur_id']    = $row['id_livreur'];
         $_SESSION['livreur_email'] = $email;
         $_SESSION['livreur_zone']  = $row['zone'];
@@ -63,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['livreur_login'])) {
 
 // ── LOGOUT ────────────────────────────────────────────────────────────────────
 if (isset($_GET['logout'])) {
-    unset($_SESSION['livreur_id'], $_SESSION['livreur_email'], $_SESSION['livreur_zone']);
+    session_destroy();
     header('Location: index.php');
     exit;
 }
@@ -126,6 +129,13 @@ if ($isLivreur) {
     $stats['in_progress'] = count($myOrders);
     $stats['delivered']   = count($historyOrders);
 }
+
+// ── PREPARE FOR HEADER ───────────────────────────────────────────────────────
+$sessionUser  = $isLivreur ? $_SESSION['livreur_email'] : null;
+$sessionPhoto = null;
+$basePath     = '../';
+$hideNavExtras = false;
+
 ?>
 <!DOCTYPE html>
 <html lang="fr">
@@ -133,16 +143,19 @@ if ($isLivreur) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Espace Livreur — Pizza House</title>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/indexe.css?v=<?= filemtime(__DIR__.'/../css/indexe.css') ?>">
 <link rel="stylesheet" href="../css/livreur.css?v=<?= filemtime(__DIR__.'/../css/livreur.css') ?>">
 </head>
 <body>
+
+<?php if ($isLivreur): include __DIR__ . '/../includes/header.php'; endif; ?>
 
 <?php if (!$isLivreur): ?>
 <!-- ?.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.? LOGIN ?.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.? -->
 <div class="login-wrap">
     <div class="login-card">
-        <div class="login-brand">🚗 PIZZA HOUSE</div>
+        <div class="login-brand"><img src="../uploads/logo.png" alt="Pizza House" style="max-width:160px;max-height:70px;object-fit:contain"></div>
         <div class="login-sub">Espace Livreur</div>
         <h2>Connexion</h2>
         <?php if ($loginError): ?>
@@ -164,39 +177,31 @@ if ($isLivreur) {
 
 <?php else: ?>
 <!-- ?.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.? DASHBOARD ?.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.??.? -->
-<div class="topbar">
-    <div class="topbar-brand">🚗 PIZZA HOUSE <span>Espace Livreur</span></div>
-    <div class="topbar-right">
-        <?php if ($_SESSION['livreur_zone']): ?>
-            <span class="topbar-zone">📍 <?= htmlspecialchars($_SESSION['livreur_zone']) ?></span>
-        <?php endif; ?>
-        <span style="color:rgba(255,255,255,.5);font-size:.82rem"><?= htmlspecialchars($_SESSION['livreur_email']) ?></span>
-        <a href="index.php?logout=1" class="topbar-logout">🚪 Déconnexion</a>
+
+<div class="top-section">
+    <div class="tab-bar">
+        <button class="tab active" onclick="switchTab('tab-active',this)">En cours (<?= count($myOrders) + count($openOrders) ?>) ⏱️</button>
+        <button class="tab"        onclick="switchTab('tab-history',this)">Historique (<?= $stats['delivered'] ?>) 📜</button>
     </div>
-</div>
-
-<div class="tab-bar">
-    <button class="tab active" onclick="switchTab('tab-active',this)">⏱️ En cours (<?= count($myOrders) + count($openOrders) ?>)</button>
-    <button class="tab"        onclick="switchTab('tab-history',this)">📜 Historique (<?= $stats['delivered'] ?>)</button>
-</div>
-
-<div class="content">
 
     <!-- Stats row -->
     <div class="stats-row">
         <div class="stat">
-            <div class="s-val" style="color:var(--purple)"><?= count($myOrders) ?></div>
-            <div class="s-lbl">Mes livraisons en cours</div>
-        </div>
-        <div class="stat">
             <div class="s-val" style="color:var(--red)"><?= count($openOrders) ?></div>
             <div class="s-lbl">Commandes disponibles</div>
+        </div>
+        <div class="stat">
+            <div class="s-val" style="color:var(--purple)"><?= count($myOrders) ?></div>
+            <div class="s-lbl">Mes livraisons en cours</div>
         </div>
         <div class="stat">
             <div class="s-val" style="color:var(--green)"><?= $stats['delivered'] ?></div>
             <div class="s-lbl">Livraisons effectuées</div>
         </div>
     </div>
+</div>
+
+<div class="content">
 
     <!-- ── TAB: Active ── -->
     <div class="tab-panel active" id="tab-active">
@@ -291,6 +296,7 @@ if ($isLivreur) {
 
 </div><!-- /content -->
 
+<?php include __DIR__ . '/../includes/footer.php'; ?>
 
 <script src="../js/livreur.js?v=<?= filemtime(__DIR__.'/../js/livreur.js') ?>"></script>
 <?php endif; ?>

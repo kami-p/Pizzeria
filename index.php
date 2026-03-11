@@ -47,6 +47,44 @@ foreach ($rows as $r) {
     $menuItems[] = $r;
 }
 
+// ── Fetch promotions & apply discounts to pizza items ──────────────────────────
+$promoItems = [];
+try {
+    $promoRows = $pdo->query('SELECT id_promotion, statut, taux_reduction, date_debut, date_fin, image_promotion, id_pizza FROM promotion ORDER BY id_promotion')->fetchAll();
+    // Build a map: id_pizza => best active promo for fast lookup
+    $pizzaPromoMap = [];
+    foreach ($promoRows as $r) {
+        $promoItems[] = [
+            'id'            => (int)$r['id_promotion'],
+            'id_pizza'      => $r['id_pizza'] !== null ? (int)$r['id_pizza'] : null,
+            'statut'        => $r['statut'] ?? '',
+            'taux_reduction'=> $r['taux_reduction'] !== null ? (float)$r['taux_reduction'] : null,
+            'date_debut'    => $r['date_debut'] ?? null,
+            'date_fin'      => $r['date_fin'] ?? null,
+            'image'         => $r['image_promotion'] ?? '',
+        ];
+        if ($r['id_pizza'] !== null && $r['taux_reduction'] !== null) {
+            $pid = (int)$r['id_pizza'];
+            // Keep the highest discount per pizza
+            if (!isset($pizzaPromoMap[$pid]) || (float)$r['taux_reduction'] > $pizzaPromoMap[$pid]['taux']) {
+                $pizzaPromoMap[$pid] = [
+                    'taux'   => (float)$r['taux_reduction'],
+                    'statut' => $r['statut'] ?? '',
+                ];
+            }
+        }
+    }
+    // Apply discounts to matching pizza menu items
+    foreach ($menuItems as &$item) {
+        if ($item['category'] === 'pizza' && isset($pizzaPromoMap[$item['id']])) {
+            $promo = $pizzaPromoMap[$item['id']];
+            $item['oldPrice'] = $item['price'];
+            $item['price']    = round($item['price'] * (1 - $promo['taux'] / 100), 2);
+            $item['badge']    = $promo['statut'] ?: '-'.number_format($promo['taux'],0).'%';
+        }
+    }
+    unset($item);
+} catch (Throwable $e) { /* columns may not exist yet */ }
 
 ?>
 <!DOCTYPE html>
@@ -352,11 +390,11 @@ foreach ($rows as $r) {
             </div>
             <div id="pzAddReviewForm">
               <div class="pz-stars" id="pzStars">
-                <button class="pz-star" data-v="1">â˜…</button>
-                <button class="pz-star" data-v="2">â˜…</button>
-                <button class="pz-star" data-v="3">â˜…</button>
-                <button class="pz-star" data-v="4">â˜…</button>
-                <button class="pz-star" data-v="5">â˜…</button>
+                <button class="pz-star" data-v="1">★</button>
+                <button class="pz-star" data-v="2">★</button>
+                <button class="pz-star" data-v="3">★</button>
+                <button class="pz-star" data-v="4">★</button>
+                <button class="pz-star" data-v="5">★</button>
               </div>
               <textarea class="pz-input pz-textarea" id="pzComment" placeholder="Votre commentaire..."></textarea>
               <button class="pz-submit" id="pzSubmit">Publier</button>
@@ -393,9 +431,10 @@ foreach ($rows as $r) {
 
     <script>
         const pizzas = <?php echo json_encode($menuItems, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
+        const promos = <?php echo json_encode($promoItems, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
         var pzLoggedInUser = <?php echo $sessionUser ? json_encode($sessionUser) : 'null'; ?>;
     </script>
-    <script src="js/indexe.js?v=<?= filemtime(__DIR__.'/js/indexe.js') ?>"></script>
+    <script src="js/indexe.js?v=<?= filemtime(__DIR__.'/js/indexe.js') ?>" charset="utf-8"></script>
 
 </body>
 </html>

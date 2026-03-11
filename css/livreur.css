@@ -1,6 +1,8 @@
     :root { --red:#E31837; --dark:#1a1a2e; --green:#10b981; --purple:#8b5cf6; }
     *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
-    body { font-family:'Poppins',sans-serif; background:#f5f6fa; color:#333; min-height:100vh; }
+    html, body { margin:0; padding:0; height:100%; }
+    body { font-family:'Poppins',sans-serif; background:#f5f6fa; color:#333; display:flex; flex-direction:column; min-height:100vh; }
+    body > footer { margin-top:auto; }
 
     /* ── LOGIN ── */
     .login-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#1a1a2e,#16213e); }
@@ -25,14 +27,15 @@
     .topbar-logout { color:rgba(255,255,255,.4); text-decoration:none; font-size:.82rem; transition:color .2s; }
     .topbar-logout:hover { color:#ef4444; }
 
-    .tab-bar { background:#fff; border-bottom:1px solid #eee; display:flex; padding:0 1.8rem; }
+    .top-section { background:#fff; border-bottom:1px solid #eee; display:flex; align-items:center; justify-content:space-between; padding:0 1.8rem; gap:2rem; }
+    .tab-bar { display:flex; flex-shrink:0; }
     .tab { padding:.85rem 1.2rem; font-size:.88rem; font-weight:600; color:#aaa; cursor:pointer; border-bottom:2.5px solid transparent; transition:all .15s; border:none; background:none; font-family:'Poppins',sans-serif; }
     .tab.active { color:var(--red); border-bottom-color:var(--red); }
 
-    .content { max-width:900px; margin:0 auto; padding:1.5rem 1.2rem; }
+    .content { max-width:900px; margin:0 auto; margin-bottom:0; padding:1.5rem 1.2rem; }
 
     /* ── STATS ── */
-    .stats-row { display:grid; grid-template-columns:repeat(3,1fr); gap:1rem; margin-bottom:1.5rem; }
+    .stats-row { display:grid; grid-template-columns:repeat(3,1fr); gap:.8rem; }
     .stat { background:#fff; border-radius:14px; padding:1.1rem 1.2rem; box-shadow:0 2px 10px rgba(0,0,0,.06); text-align:center; }
     .stat .s-val { font-size:1.8rem; font-weight:900; line-height:1; }
     .stat .s-lbl { font-size:.75rem; color:#aaa; margin-top:.3rem; }
@@ -70,6 +73,11 @@
     .tab-panel.active { display:block; }
 
     /* ── RESPONSIVE ── */
+    @media(max-width:900px) {
+        .top-section { flex-direction:column; align-items:stretch; padding:0; gap:0; }
+        .tab-bar { padding:0 1rem; border-bottom:1px solid #eee; }
+        .stats-row { padding:1rem; gap:.8rem; }
+    }
     @media(max-width:640px) {
         .topbar { padding:.7rem 1rem; flex-wrap:wrap; gap:.5rem; }
         .topbar-brand { font-size:.9rem; }
@@ -78,9 +86,10 @@
         .topbar-logout { font-size:.76rem; }
         .tab-bar { padding:0 .6rem; overflow-x:auto; }
         .tab { padding:.7rem .8rem; font-size:.82rem; white-space:nowrap; }
-        .content { padding:1rem .8rem; }
-        .stats-row { grid-template-columns:1fr 1fr 1fr; gap:.6rem; }
+        .content { padding:1rem .8rem; margin-bottom:0; }
+        .stats-row { grid-template-columns:1fr 1fr 1fr; gap:.6rem; padding:.8rem; }
         .stat .s-val { font-size:1.4rem; }
+        .stat .s-lbl { font-size:.7rem; }
         .ocard-head { padding:.7rem .8rem; }
         .ocard-id { font-size:.88rem; }
         .btn-accept, .btn-deliver { padding:.35rem .8rem; font-size:.76rem; }
