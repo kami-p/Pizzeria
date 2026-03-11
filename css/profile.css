@@ -145,6 +145,15 @@
     .cancel-btn:hover { background:#ef4444; color:#fff; }
     .cancel-btn:disabled { opacity:.45; cursor:not-allowed; }
 
+    .reorder-btn {
+        display:inline-flex; align-items:center; gap:.3rem;
+        padding:.28rem .7rem; border-radius:20px; font-size:.76rem; font-weight:600;
+        border:1.5px solid var(--red); color:var(--red); background:transparent;
+        cursor:pointer; transition:all .18s; font-family:'Poppins',sans-serif;
+    }
+    .reorder-btn:hover { background:var(--red); color:#fff; }
+    .reorder-btn:disabled { opacity:.45; cursor:not-allowed; }
+
     .order-lines { display:none; border-top:1px solid #f0f0f0; }
     .order-card.open .order-lines { display:block; }
     .order-line {

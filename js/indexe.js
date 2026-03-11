@@ -145,9 +145,30 @@
                 var oldPr = item.oldPrice ? '<span class="old-price">'+item.oldPrice+' DH</span>' : '';
                 var cursor = item.category === 'pizza' ? 'cursor:pointer;' : '';
                 var cardClick = item.category === 'pizza' ? 'data-pizza-id="'+item.id+'"' : '';
+                
+                // Build image carousel HTML
+                var imgHtml = '';
+                if (item.image2 && item.image3) {
+                    // Multiple images - create carousel
+                    imgHtml = '<div class="card-carousel">'
+                        + '<div class="card-carousel-images">'
+                        + '<img src="'+item.image+'" alt="'+item.name+'" loading="lazy" class="carousel-img active">'
+                        + '<img src="'+item.image2+'" alt="'+item.name+'" loading="lazy" class="carousel-img">'
+                        + '<img src="'+item.image3+'" alt="'+item.name+'" loading="lazy" class="carousel-img">'
+                        + '</div>'
+                        + '<div class="carousel-dots">'
+                        + '<span class="dot active" data-index="0"></span>'
+                        + '<span class="dot" data-index="1"></span>'
+                        + '<span class="dot" data-index="2"></span>'
+                        + '</div></div>';
+                } else {
+                    // Single image
+                    imgHtml = '<img src="'+item.image+'" alt="'+item.name+'" loading="lazy">';
+                }
+                
                 return '<div class="card" style="'+cursor+'" '+cardClick+'>'
                     + badge
-                    + '<div class="card-img"><img src="'+item.image+'" alt="'+item.name+'" loading="lazy"></div>'
+                    + '<div class="card-img">'+imgHtml+'</div>'
                     + '<div class="card-body">'
                     + '<h3 class="card-title">'+item.name+'</h3>'
                     + '<p class="card-desc">'+item.description+'</p>'
@@ -156,6 +177,9 @@
                     + '<button class="add-btn" data-add-id="'+item.id+'">+</button>'
                     + '</div></div></div>';
             }).join('');
+            
+            // Initialize carousels
+            initCarousels();
             
             // Event delegation for grid clicks
             grid.onclick = function(e) {
@@ -176,6 +200,61 @@
                     showPizzaModal(id);
                 }
             };
+        }
+
+        // ── CAROUSEL INITIALIZATION ──────────────────────────────────────────
+        function initCarousels() {
+            const carousels = document.querySelectorAll('.card-carousel');
+            carousels.forEach(carousel => {
+                let currentIndex = 0;
+                const images = carousel.querySelectorAll('.carousel-img');
+                const dots = carousel.querySelectorAll('.dot');
+                let autoPlayInterval;
+
+                function showImage(index) {
+                    images.forEach(img => img.classList.remove('active'));
+                    dots.forEach(dot => dot.classList.remove('active'));
+                    images[index].classList.add('active');
+                    dots[index].classList.add('active');
+                    currentIndex = index;
+                }
+
+                function nextImage() {
+                    let next = (currentIndex + 1) % images.length;
+                    showImage(next);
+                }
+
+                // Dot navigation
+                dots.forEach(dot => {
+                    dot.addEventListener('click', (e) => {
+                        e.stopPropagation(); // Prevent opening pizza modal
+                        const index = parseInt(dot.getAttribute('data-index'));
+                        showImage(index);
+                        resetAutoPlay();
+                    });
+                });
+
+                // Auto-play
+                function startAutoPlay() {
+                    autoPlayInterval = setInterval(nextImage, 3000);
+                }
+
+                function stopAutoPlay() {
+                    clearInterval(autoPlayInterval);
+                }
+
+                function resetAutoPlay() {
+                    stopAutoPlay();
+                    startAutoPlay();
+                }
+
+                // Start auto-play
+                startAutoPlay();
+
+                // Pause on hover
+                carousel.addEventListener('mouseenter', stopAutoPlay);
+                carousel.addEventListener('mouseleave', startAutoPlay);
+            });
         }
 
         // Categories
@@ -390,8 +469,91 @@
             document.querySelectorAll('.pz-star').forEach(function(b){ b.classList.remove('on'); });
             document.getElementById('pzComment').value = '';
 
-            document.getElementById('pzImg').src = pizza.image;
-            document.getElementById('pzImg').alt = pizza.name;
+            // Setup carousel for modal if multiple images exist
+            const imgWrap = document.getElementById('pzImgWrap');
+            const closeBtn = document.getElementById('pzClose');
+            
+            if (pizza.image2 && pizza.image3) {
+                // Multiple images - create carousel
+                imgWrap.innerHTML = '<div class="pz-carousel">'
+                    + '<div class="pz-carousel-images">'
+                    + '<img class="pz-img pz-carousel-img active" src="'+pizza.image+'" alt="'+pizza.name+'">'
+                    + '<img class="pz-img pz-carousel-img" src="'+pizza.image2+'" alt="'+pizza.name+'">'
+                    + '<img class="pz-img pz-carousel-img" src="'+pizza.image3+'" alt="'+pizza.name+'">'
+                    + '</div>'
+                    + '<button class="pz-carousel-prev">&#10094;</button>'
+                    + '<button class="pz-carousel-next">&#10095;</button>'
+                    + '<div class="pz-carousel-dots">'
+                    + '<span class="pz-dot active" data-index="0"></span>'
+                    + '<span class="pz-dot" data-index="1"></span>'
+                    + '<span class="pz-dot" data-index="2"></span>'
+                    + '</div></div>';
+                imgWrap.appendChild(closeBtn);
+                
+                // Initialize modal carousel
+                let currentIdx = 0;
+                const imgs = imgWrap.querySelectorAll('.pz-carousel-img');
+                const dots = imgWrap.querySelectorAll('.pz-dot');
+                const prevBtn = imgWrap.querySelector('.pz-carousel-prev');
+                const nextBtn = imgWrap.querySelector('.pz-carousel-next');
+                let autoPlay;
+                
+                function showImg(idx) {
+                    imgs.forEach(i => i.classList.remove('active'));
+                    dots.forEach(d => d.classList.remove('active'));
+                    imgs[idx].classList.add('active');
+                    dots[idx].classList.add('active');
+                    currentIdx = idx;
+                }
+                
+                function nextImg() {
+                    showImg((currentIdx + 1) % imgs.length);
+                }
+                
+                function prevImg() {
+                    showImg((currentIdx - 1 + imgs.length) % imgs.length);
+                }
+                
+                function startAutoPlay() {
+                    autoPlay = setInterval(nextImg, 3000);
+                }
+                
+                function stopAutoPlay() {
+                    clearInterval(autoPlay);
+                }
+                
+                nextBtn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    nextImg();
+                    stopAutoPlay();
+                    startAutoPlay();
+                });
+                
+                prevBtn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    prevImg();
+                    stopAutoPlay();
+                    startAutoPlay();
+                });
+                
+                dots.forEach(dot => {
+                    dot.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        showImg(parseInt(this.getAttribute('data-index')));
+                        stopAutoPlay();
+                        startAutoPlay();
+                    });
+                });
+                
+                imgWrap.addEventListener('mouseenter', stopAutoPlay);
+                imgWrap.addEventListener('mouseleave', startAutoPlay);
+                startAutoPlay();
+            } else {
+                // Single image
+                imgWrap.innerHTML = '<img class="pz-img" src="'+pizza.image+'" alt="'+pizza.name+'">';
+                imgWrap.appendChild(closeBtn);
+            }
+
             document.getElementById('pzName').textContent = pizza.name;
             document.getElementById('pzPrice').textContent = 'À partir de ' + pizza.price + ' DH';
             document.getElementById('pzDesc').textContent = pizza.description;
@@ -519,11 +681,11 @@
             if (e.target === this) closeEauModal();
         });
         document.getElementById('eauOpt25').addEventListener('click', function(){
-            cart.addItem({id:15, name:'Eau Minérale 25cl', price:5, category:'boissons', categoryLabel:'BOISSON', description:'Eau 25cl', image:'https://images.unsplash.com/photo-1616118132534-381148898bb4?w=600&q=80'});
+            cart.addItem({id:15, name:'Eau Minérale 25cl', price:5, category:'boissons', categoryLabel:'BOISSON', description:'Eau 25cl', image:'uploads/boissons/eau.png'});
             closeEauModal();
         });
         document.getElementById('eauOpt1L').addEventListener('click', function(){
-            cart.addItem({id:151, name:'Eau Minérale 1L', price:13, category:'boissons', categoryLabel:'BOISSON', description:'Eau 1L', image:'https://images.unsplash.com/photo-1616118132534-381148898bb4?w=600&q=80'});
+            cart.addItem({id:151, name:'Eau Minérale 1L', price:13, category:'boissons', categoryLabel:'BOISSON', description:'Eau 1L', image:'uploads/boissons/eau.png'});
             closeEauModal();
         });
 

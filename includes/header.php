@@ -45,7 +45,7 @@ $hideNavExtras = $hideNavExtras ?? false;
                     </svg>
                     Connexion
                 </button>
-                <button class="login-btn" id="logoutBtn" style="display:none;" aria-label="Se déconnecter">D&eacute;connexion</button>
+                <button class="login-btn" id="logoutBtn" style="display:none;" aria-label="Se déconnecter">Déconnexion</button>
             </div><!-- /nav-left -->
 
             <!-- CENTER: logo -->

@@ -44,15 +44,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
         exit;
     }
 
-    if ($_GET['action'] === 'toggle_item') {
-        $type = $input['type'] ?? ''; // 'pizza' or 'boisson'
-        $id   = (int)($input['id'] ?? 0);
-        if ($type === 'pizza')   { $pdo->prepare('UPDATE pizza   SET active = 1 - active WHERE id_pizza   = ?')->execute([$id]); }
-        if ($type === 'boisson') { $pdo->prepare('UPDATE boisson SET active = 1 - active WHERE id_boisson = ?')->execute([$id]); }
-        echo json_encode(['ok'=>true]);
-        exit;
-    }
-
     if ($_GET['action'] === 'delete_client') {
         $id = (int)($input['id_client'] ?? 0);
         if (!$id) { echo json_encode(['ok'=>false,'error'=>'ID invalide']); exit; }
@@ -66,14 +57,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
     }
 
     if ($_GET['action'] === 'create_livreur') {
-        $email = trim($input['email'] ?? '');
-        $pass  = trim($input['password'] ?? '');
-        $zone  = trim($input['zone'] ?? '');
-        if (!$email || !$pass) { echo json_encode(['ok'=>false,'error'=>'Email et mot de passe requis']); exit; }
+        $nom    = trim($input['nom'] ?? '');
+        $prenom = trim($input['prenom'] ?? '');
+        $email  = trim($input['email'] ?? '');
+        $pass   = trim($input['password'] ?? '');
+        $tel    = trim($input['telephone'] ?? '');
+        $zone   = trim($input['zone'] ?? '');
+        if (!$nom || !$prenom || !$email || !$pass) { 
+            echo json_encode(['ok'=>false,'error'=>'Nom, prénom, email et mot de passe requis']); 
+            exit; 
+        }
         try {
             $hash = password_hash($pass, PASSWORD_BCRYPT);
-            $s = $pdo->prepare('INSERT INTO livreur (email, mot_de_passe, zone) VALUES (?,?,?)');
-            $s->execute([$email, $hash, $zone ?: null]);
+            $s = $pdo->prepare('INSERT INTO livreur (nom, prenom, telephone, email, mot_de_passe, zone) VALUES (?,?,?,?,?,?)');
+            $s->execute([$nom, $prenom, $tel ?: null, $email, $hash, $zone ?: null]);
             echo json_encode(['ok'=>true,'id'=>(int)$pdo->lastInsertId()]);
         } catch (Throwable $e) {
             $msg = str_contains($e->getMessage(),'Duplicate') ? 'Cet email est déjà utilisé.' : 'Erreur serveur.';
@@ -128,22 +125,22 @@ if ($isAdmin) {
     }
     if ($page === 'clients') {
         $clients = $pdo->query("
-            SELECT id_client, prenom, nom, email, telephone, adresse, created_at,
+            SELECT id_client, prenom, nom, email, telephone, adresse, date_inscription,
                    (SELECT COUNT(*) FROM commande WHERE id_client = c.id_client) AS nb_commandes
-            FROM client c ORDER BY created_at DESC
+            FROM client c ORDER BY date_inscription DESC
         ")->fetchAll();
     }
     if ($page === 'menu') {
-        $pizzas  = $pdo->query('SELECT id_pizza,  nom_pizza,  prix_pizza,  active, image_pizza  FROM pizza   ORDER BY id_pizza')->fetchAll();
-        $boissons= $pdo->query('SELECT id_boisson,nom_boisson,prix_boisson,active, image_boisson FROM boisson ORDER BY id_boisson')->fetchAll();
+        $pizzas  = $pdo->query('SELECT id_pizza,  nom_pizza,  prix_pizza, image_pizza  FROM pizza   ORDER BY id_pizza')->fetchAll();
+        $boissons= $pdo->query('SELECT id_boisson,nom_boisson,prix_boisson, image_boisson FROM boisson ORDER BY id_boisson')->fetchAll();
     }
     if ($page === 'livreurs') {
         $livreurs = $pdo->query("
-            SELECT l.id_livreur, l.email, l.zone, l.created_at,
+            SELECT l.id_livreur, l.nom, l.prenom, l.telephone, l.email, l.zone, l.date_recrutement,
                    COUNT(lv.id_livraison) AS nb_livraisons
             FROM livreur l
             LEFT JOIN livraison lv ON lv.id_livreur = l.id_livreur
-            GROUP BY l.id_livreur ORDER BY l.created_at DESC
+            GROUP BY l.id_livreur ORDER BY l.date_recrutement DESC
         ")->fetchAll();
     }
     if ($page === 'avis') {
@@ -353,7 +350,7 @@ function stBadge(string $s): string {
                     <td style="font-size:.82rem"><?= htmlspecialchars($c['telephone'] ?? '—') ?></td>
                     <td style="font-size:.8rem;max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><?= htmlspecialchars($c['adresse'] ?? '—') ?></td>
                     <td style="text-align:center"><span style="background:#f0f0f0;padding:.2rem .6rem;border-radius:20px;font-size:.78rem;font-weight:700"><?= $c['nb_commandes'] ?></span></td>
-                    <td style="font-size:.78rem;color:#aaa;white-space:nowrap"><?= date('d/m/Y', strtotime($c['created_at'])) ?></td>
+                    <td style="font-size:.78rem;color:#aaa;white-space:nowrap"><?= date('d/m/Y', strtotime($c['date_inscription'])) ?></td>
                     <td><button class="icon-btn del-btn" title="Supprimer" onclick="deleteClient(<?= $c['id_client'] ?>, this)">🗑️</button></td>
                 </tr>
                 <?php endforeach; ?>
@@ -371,18 +368,14 @@ function stBadge(string $s): string {
 
         <div id="tab-pizza">
             <div class="section-card">
-                <div class="section-head"><h3>Pizzas</h3><span style="font-size:.8rem;color:#aaa">Activez/désactivez la visibilité sur le menu</span></div>
+                <div class="section-head"><h3>Pizzas</h3></div>
                 <div class="menu-grid">
                     <?php foreach ($pizzas as $p): ?>
-                    <div class="menu-item <?= $p['active']?'':'inactive' ?>" id="pizza-<?= $p['id_pizza'] ?>">
+                    <div class="menu-item" id="pizza-<?= $p['id_pizza'] ?>">
                         <img class="menu-img" src="<?= htmlspecialchars($p['image_pizza'] ?: 'https://placehold.co/200x110?text=Pizza') ?>" alt="" loading="lazy" onerror="this.src='https://placehold.co/200x110?text=Pizza'">
                         <div class="menu-info">
                             <div class="menu-name" title="<?= htmlspecialchars($p['nom_pizza']) ?>"><?= htmlspecialchars($p['nom_pizza']) ?></div>
                             <div class="menu-price"><?= number_format($p['prix_pizza'],2) ?> DH</div>
-                            <div class="menu-foot">
-                                <span><?= $p['active'] ? '✅ Visible' : '🚫 Masqué' ?></span>
-                                <label class="toggle"><input type="checkbox" <?= $p['active']?'checked':'' ?> onchange="toggleItem('pizza',<?= $p['id_pizza'] ?>,this)"><span class="toggle-slider"></span></label>
-                            </div>
                         </div>
                     </div>
                     <?php endforeach; ?>
@@ -392,18 +385,14 @@ function stBadge(string $s): string {
 
         <div id="tab-boisson" style="display:none">
             <div class="section-card">
-                <div class="section-head"><h3>Boissons</h3><span style="font-size:.8rem;color:#aaa">Activez/désactivez la visibilité sur le menu</span></div>
+                <div class="section-head"><h3>Boissons</h3></div>
                 <div class="menu-grid">
                     <?php foreach ($boissons as $b): ?>
-                    <div class="menu-item <?= $b['active']?'':'inactive' ?>" id="boisson-<?= $b['id_boisson'] ?>">
+                    <div class="menu-item" id="boisson-<?= $b['id_boisson'] ?>">
                         <img class="menu-img" src="<?= htmlspecialchars($b['image_boisson'] ?: 'https://placehold.co/200x110?text=Boisson') ?>" alt="" loading="lazy" onerror="this.src='https://placehold.co/200x110?text=Boisson'">
                         <div class="menu-info">
                             <div class="menu-name" title="<?= htmlspecialchars($b['nom_boisson']) ?>"><?= htmlspecialchars($b['nom_boisson']) ?></div>
                             <div class="menu-price"><?= number_format($b['prix_boisson'],2) ?> DH</div>
-                            <div class="menu-foot">
-                                <span><?= $b['active'] ? '✅ Visible' : '🚫 Masqué' ?></span>
-                                <label class="toggle"><input type="checkbox" <?= $b['active']?'checked':'' ?> onchange="toggleItem('boisson',<?= $b['id_boisson'] ?>,this)"><span class="toggle-slider"></span></label>
-                            </div>
                         </div>
                     </div>
                     <?php endforeach; ?>
@@ -417,7 +406,21 @@ function stBadge(string $s): string {
         <div class="section-card" style="margin-bottom:1.5rem">
             <div class="section-head"><h3>?z. Ajouter un livreur</h3></div>
             <div style="padding:1.2rem 1.4rem">
-                <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:.8rem;align-items:end">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin-bottom:.8rem">
+                    <div>
+                        <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Nom *</label>
+                        <input id="lvNom" type="text" placeholder="Ex: Ben Ali" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
+                    </div>
+                    <div>
+                        <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Prénom *</label>
+                        <input id="lvPrenom" type="text" placeholder="Ex: Mohammed" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
+                    </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:.8rem;align-items:end">
+                    <div>
+                        <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Téléphone</label>
+                        <input id="lvPhone" type="tel" placeholder="0612345678" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
+                    </div>
                     <div>
                         <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Email *</label>
                         <input id="lvEmail" type="email" placeholder="livreur@pizza.ma" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
@@ -428,7 +431,7 @@ function stBadge(string $s): string {
                     </div>
                     <div>
                         <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Zone</label>
-                        <input id="lvZone" type="text" placeholder="Ex: Casablanca Centre" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
+                        <input id="lvZone" type="text" placeholder="Ex: Casa Centre" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
                     </div>
                     <button id="lvCreateBtn" onclick="createLivreur()" style="padding:.6rem 1.2rem;background:var(--red);color:#fff;border:none;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;font-weight:700;cursor:pointer;white-space:nowrap">Créer</button>
                 </div>
@@ -443,14 +446,17 @@ function stBadge(string $s): string {
             <?php else: ?>
             <div style="overflow-x:auto">
             <table class="tbl" id="livreursTable">
-                <tr><th>#</th><th>Email</th><th>Zone</th><th>Livraisons</th><th>Créé le</th><th></th></tr>
+                <tr><th>#</th><th>Nom</th><th>Prénom</th><th>Téléphone</th><th>Email</th><th>Zone</th><th>Livraisons</th><th>Créé le</th><th></th></tr>
                 <?php foreach ($livreurs as $lv): ?>
                 <tr id="lv-<?= $lv['id_livreur'] ?>">
                     <td style="color:#aaa"><?= $lv['id_livreur'] ?></td>
+                    <td><?= htmlspecialchars($lv['nom']) ?></td>
+                    <td><?= htmlspecialchars($lv['prenom']) ?></td>
+                    <td><?= htmlspecialchars($lv['telephone'] ?? '—') ?></td>
                     <td style="font-weight:600"><?= htmlspecialchars($lv['email']) ?></td>
                     <td><?= htmlspecialchars($lv['zone'] ?? '—') ?></td>
                     <td style="text-align:center"><span style="background:#f0f0f0;padding:.2rem .6rem;border-radius:20px;font-size:.78rem;font-weight:700"><?= $lv['nb_livraisons'] ?></span></td>
-                    <td style="font-size:.78rem;color:#aaa;white-space:nowrap"><?= date('d/m/Y', strtotime($lv['created_at'])) ?></td>
+                    <td style="font-size:.78rem;color:#aaa;white-space:nowrap"><?= date('d/m/Y', strtotime($lv['date_recrutement'])) ?></td>
                     <td><button class="icon-btn del-btn" onclick="deleteLivreur(<?= $lv['id_livreur'] ?>, this)" title="Supprimer">🗑️</button></td>
                 </tr>
                 <?php endforeach; ?>

@@ -26,26 +26,6 @@
     }
 
     // Toggle pizza/boisson visibility
-    function toggleItem(type, id, checkbox) {
-        const card = document.getElementById(type + '-' + id);
-        fetch('index.php?action=toggle_item', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type, id })
-        })
-        .then(r => r.json())
-        .then(d => {
-            if (d.ok) {
-                const active = checkbox.checked;
-                card.classList.toggle('inactive', !active);
-                card.querySelector('.menu-foot span').textContent = active ? '✅ Visible' : '🚫 Masqué';
-            } else {
-                checkbox.checked = !checkbox.checked;
-                alert('Erreur lors de la mise à jour.');
-            }
-        })
-        .catch(() => { checkbox.checked = !checkbox.checked; alert('Erreur réseau.'); });
-    }
 
     // Delete client
     function deleteClient(id, btn) {
@@ -79,17 +59,24 @@
 
     // Create livreur
     function createLivreur() {
-        const email = document.getElementById('lvEmail').value.trim();
-        const pass  = document.getElementById('lvPass').value.trim();
-        const zone  = document.getElementById('lvZone').value.trim();
-        const errEl = document.getElementById('lvError');
-        const btn   = document.getElementById('lvCreateBtn');
+        const nom    = document.getElementById('lvNom').value.trim();
+        const prenom = document.getElementById('lvPrenom').value.trim();
+        const phone  = document.getElementById('lvPhone').value.trim();
+        const email  = document.getElementById('lvEmail').value.trim();
+        const pass   = document.getElementById('lvPass').value.trim();
+        const zone   = document.getElementById('lvZone').value.trim();
+        const errEl  = document.getElementById('lvError');
+        const btn    = document.getElementById('lvCreateBtn');
         errEl.style.display = 'none';
-        if (!email || !pass) { errEl.textContent = 'Email et mot de passe sont requis.'; errEl.style.display = 'block'; return; }
+        if (!nom || !prenom || !email || !pass) { 
+            errEl.textContent = 'Nom, prénom, email et mot de passe sont requis.'; 
+            errEl.style.display = 'block'; 
+            return; 
+        }
         btn.disabled = true; btn.textContent = '...';
         fetch('index.php?action=create_livreur', {
             method: 'POST', headers: {'Content-Type':'application/json'},
-            body: JSON.stringify({ email, password: pass, zone })
+            body: JSON.stringify({ nom, prenom, telephone: phone, email, password: pass, zone })
         })
         .then(r => r.json())
         .then(d => {
@@ -100,9 +87,12 @@
                     const today = new Date().toLocaleDateString('fr-FR');
                     const tr = document.createElement('tr');
                     tr.id = 'lv-' + d.id;
-                    tr.innerHTML = `<td style="color:#aaa">${d.id}</td><td style="font-weight:600">${email}</td><td>${zone||'—'}</td><td style="text-align:center"><span style="background:#f0f0f0;padding:.2rem .6rem;border-radius:20px;font-size:.78rem;font-weight:700">0</span></td><td style="font-size:.78rem;color:#aaa">${today}</td><td><button class="icon-btn del-btn" onclick="deleteLivreur(${d.id},this)" title="Supprimer">🗑️</button></td>`;
+                    tr.innerHTML = `<td style="color:#aaa">${d.id}</td><td>${nom}</td><td>${prenom}</td><td>${phone||'—'}</td><td style="font-weight:600">${email}</td><td>${zone||'—'}</td><td style="text-align:center"><span style="background:#f0f0f0;padding:.2rem .6rem;border-radius:20px;font-size:.78rem;font-weight:700">0</span></td><td style="font-size:.78rem;color:#aaa">${today}</td><td><button class="icon-btn del-btn" onclick="deleteLivreur(${d.id},this)" title="Supprimer">🗑️</button></td>`;
                     tbody.querySelector('tbody')?.appendChild(tr) || tbody.appendChild(tr);
                 }
+                document.getElementById('lvNom').value = '';
+                document.getElementById('lvPrenom').value = '';
+                document.getElementById('lvPhone').value = '';
                 document.getElementById('lvEmail').value = '';
                 document.getElementById('lvPass').value  = '';
                 document.getElementById('lvZone').value  = '';

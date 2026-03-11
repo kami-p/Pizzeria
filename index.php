@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 session_start();
 require __DIR__ . '/db_config.php';
 
@@ -7,17 +7,19 @@ $sessionUser  = $_SESSION['user_name']  ?? null;
 $sessionPhoto = $_SESSION['user_photo'] ?? null;
 $basePath     = '';
 
-// ── Fetch pizzas from DB ─────────────────────────────────────────────────────
+// â”€â”€ Fetch pizzas from DB â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 $menuItems = [];
 
 $rows = $pdo->query(
     "SELECT id_pizza AS id, nom_pizza AS name, 'pizza' AS category,
-            COALESCE(category_label,'PIZZA') AS categoryLabel,
+            'PIZZA' AS categoryLabel,
             COALESCE(description,'') AS description,
             CAST(prix_pizza AS DECIMAL(10,2)) AS price,
             COALESCE(image_pizza,'') AS image,
+            COALESCE(image_pizza2,'') AS image2,
+            COALESCE(image_pizza3,'') AS image3,
             NULL AS oldPrice, NULL AS badge
-     FROM pizza WHERE active = 1 ORDER BY id_pizza"
+     FROM pizza ORDER BY id_pizza"
 )->fetchAll();
 foreach ($rows as $r) {
     $r['id']    = (int)   $r['id'];
@@ -27,15 +29,15 @@ foreach ($rows as $r) {
     $menuItems[] = $r;
 }
 
-// ── Fetch boissons ────────────────────────────────────────────────────────────
+// â”€â”€ Fetch boissons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 $rows = $pdo->query(
     "SELECT id_boisson AS id, nom_boisson AS name, 'boissons' AS category,
             'BOISSON' AS categoryLabel,
-            COALESCE(description, nom_boisson) AS description,
+            nom_boisson AS description,
             CAST(prix_boisson AS DECIMAL(10,2)) AS price,
             COALESCE(image_boisson,'') AS image,
             NULL AS oldPrice, NULL AS badge
-     FROM boisson WHERE active = 1 ORDER BY id_boisson"
+     FROM boisson ORDER BY id_boisson"
 )->fetchAll();
 foreach ($rows as $r) {
     $r['id']    = (int)   $r['id'];
@@ -45,22 +47,7 @@ foreach ($rows as $r) {
     $menuItems[] = $r;
 }
 
-// ── Fetch promotions ─────────────────────────────────────────────────────────
-$rows = $pdo->query(
-    "SELECT id_promotion AS id, nom_promotion AS name, 'promotions' AS category,
-            'PROMOTION' AS categoryLabel,
-            COALESCE(description_promotion,'') AS description,
-            CAST(prix_promotion AS DECIMAL(10,2)) AS price,
-            COALESCE(image_promotion,'') AS image,
-            old_price AS oldPrice, statut AS badge
-     FROM promotion ORDER BY id_promotion"
-)->fetchAll();
-foreach ($rows as $r) {
-    $r['id']       = (int)   $r['id'];
-    $r['price']    = (float) $r['price'];
-    $r['oldPrice'] = $r['oldPrice'] !== null ? (float) $r['oldPrice'] : null;
-    $menuItems[] = $r;
-}
+
 ?>
 <!DOCTYPE html>
 <html lang="fr">
@@ -168,6 +155,20 @@ foreach ($rows as $r) {
                     </div>
                 </div>
                 <div class="input-group">
+                    <label for="regTelephone">Téléphone</label>
+                    <div class="input-wrapper">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.6 3.37A2 2 0 0 1 3.56 1h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.73a16 16 0 0 0 6.29 6.29l1.85-1.85a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                        <input type="tel" id="regTelephone" placeholder="0612345678">
+                    </div>
+                </div>
+                <div class="input-group">
+                    <label for="regAdresse">Adresse</label>
+                    <div class="input-wrapper">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                        <input type="text" id="regAdresse" placeholder="Votre adresse complète">
+                    </div>
+                </div>
+                <div class="input-group">
                     <label for="regEmail">Email</label>
                     <div class="input-wrapper">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
@@ -186,20 +187,6 @@ foreach ($rows as $r) {
                     <div class="input-wrapper">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                         <input type="password" id="regConfirmPassword" placeholder="••••••••">
-                    </div>
-                </div>
-                <div class="input-group">
-                    <label for="regTelephone">Téléphone</label>
-                    <div class="input-wrapper">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.6 3.37 2 2 0 0 1 3.56 1h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.73a16 16 0 0 0 6.29 6.29l1.85-1.85a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-                        <input type="tel" id="regTelephone" placeholder="0612345678">
-                    </div>
-                </div>
-                <div class="input-group">
-                    <label for="regAdresse">Adresse</label>
-                    <div class="input-wrapper">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                        <input type="text" id="regAdresse" placeholder="Votre adresse complète">
                     </div>
                 </div>
                 <div class="avatar-picker">
@@ -253,7 +240,7 @@ foreach ($rows as $r) {
     <div class="toast-container" id="toastContainer" aria-live="polite"></div>
     <div class="loading" id="loading"><div class="spinner"></div></div>
 
-    <!-- ── PAYMENT MODAL ── -->
+    <!-- â”€â”€ PAYMENT MODAL â”€â”€ -->
     <div class="pay-overlay" id="payOverlay">
         <div class="pay-modal">
             <div class="pay-head">
@@ -287,7 +274,7 @@ foreach ($rows as $r) {
             <!-- Cash panel -->
             <div class="pay-panel active" id="panel-cash">
                 <div class="cash-box">
-                    <span class="cash-icon">🏠</span>
+                    <span class="cash-icon">👛</span>
                     <p>Votre commande sera préparée et livrée.<br>Vous réglerez le montant en espèces<br><strong>à la réception de votre commande.</strong></p>
                 </div>
                 <button class="pay-confirm-btn" id="payConfirmBtn" onclick="submitPayment()">✅ Confirmer la commande</button>
@@ -345,7 +332,7 @@ foreach ($rows as $r) {
     <!-- PIZZA INFO MODAL -->
     <div class="pz-overlay" id="pzOverlay">
       <div class="pz-box" id="pzBox">
-        <div class="pz-img-wrap">
+        <div class="pz-img-wrap" id="pzImgWrap">
           <img class="pz-img" id="pzImg" src="" alt="">
           <button class="pz-close" id="pzClose">&times;</button>
         </div>
@@ -365,11 +352,11 @@ foreach ($rows as $r) {
             </div>
             <div id="pzAddReviewForm">
               <div class="pz-stars" id="pzStars">
-                <button class="pz-star" data-v="1">★</button>
-                <button class="pz-star" data-v="2">★</button>
-                <button class="pz-star" data-v="3">★</button>
-                <button class="pz-star" data-v="4">★</button>
-                <button class="pz-star" data-v="5">★</button>
+                <button class="pz-star" data-v="1">â˜…</button>
+                <button class="pz-star" data-v="2">â˜…</button>
+                <button class="pz-star" data-v="3">â˜…</button>
+                <button class="pz-star" data-v="4">â˜…</button>
+                <button class="pz-star" data-v="5">â˜…</button>
               </div>
               <textarea class="pz-input pz-textarea" id="pzComment" placeholder="Votre commentaire..."></textarea>
               <button class="pz-submit" id="pzSubmit">Publier</button>

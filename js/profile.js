@@ -45,6 +45,29 @@
         });
     }
 
+    // Reorder - add items from past order to cart
+    function reorderOrder(orderId) {
+        if (!confirm('Ajouter les articles de cette commande au panier ?')) return;
+        
+        fetch('cart.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'reorder', id_commande: orderId })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.ok) {
+                alert('✅ Articles ajoutés au panier ! Redirection vers la page d\'accueil...');
+                window.location.href = '../index.php#menu';
+            } else {
+                alert(data.error || 'Erreur lors de la recommande.');
+            }
+        })
+        .catch(() => {
+            alert('Erreur réseau.');
+        });
+    }
+
     // Profile photo preview
     document.getElementById('profilePhotoInput').addEventListener('change', function() {
         if (!this.files || !this.files[0]) return;

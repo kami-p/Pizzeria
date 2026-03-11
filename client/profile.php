@@ -416,7 +416,7 @@ $hideNavExtras  = false;
                     <div class="no-orders">
                         <span>🛒</span>
                         <p>Aucune commande en cours.</p>
-                        <a href="/index.php" style="color:var(--red);font-weight:600;font-size:.9rem;text-decoration:none">Commander maintenant →</a>
+                        <a href="../index.php#menu" style="color:var(--red);font-weight:600;font-size:.9rem;text-decoration:none">Commander maintenant →</a>
                     </div>
                 <?php else: ?>
                     <?php foreach ($activeOrders as $order):
@@ -484,6 +484,9 @@ $hideNavExtras  = false;
                                 <span class="order-date"><?= date('d/m/Y H:i', strtotime($order['date_commande'])) ?></span>
                             </div>
                             <div class="order-right">
+                                <button class="reorder-btn" onclick="event.stopPropagation(); reorderOrder(<?= $order['id_commande'] ?>)" title="Commander à nouveau">
+                                    🔄 Recommander
+                                </button>
                                 <span class="order-status-pill" style="background:<?= $st['color'] ?>"><?= $st['icon'] ?> <?= $st['label'] ?></span>
                                 <span class="order-total"><?= number_format($order['total'], 2) ?> DH</span>
                                 <span class="order-chevron">›</span>
