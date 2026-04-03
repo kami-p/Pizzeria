@@ -31,18 +31,20 @@ $dashboardLink = $isLivreur ? $basePath . 'livreur/index.php' : null;
                     <div class="nav-dropdown" id="navDropdown" role="menu">
                         <a class="nav-dd-item" href="<?= $profileLink ?>" role="menuitem">
                             <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
-                            Profil
+                            <?= $isLivreur ? 'Profil' : 'Profil/Commande' ?>
                         </a>
                         <?php if ($dashboardLink): ?>
                         <a class="nav-dd-item" href="<?= $dashboardLink ?>" role="menuitem">🚗 Tableau de bord</a>
                         <?php endif; ?>
-                        <a class="nav-dd-item" href="<?= $basePath ?>index.php#accueil" role="menuitem">🏠 Accueil</a>
                         <?php if (!$isLivreur): ?>
                         <a class="nav-dd-item" href="<?= $basePath ?>index.php#menu" role="menuitem">🍕 Menu</a>
-                        <?php endif; ?>
                         <a class="nav-dd-item" href="<?= $basePath ?>index.php#contact" role="menuitem">📞 Contact</a>
+                        <?php endif; ?>
                         <div class="nav-dd-divider"></div>
-                        <button class="nav-dd-item nav-dd-logout" id="dropdownLogoutBtn" role="menuitem">🚪 Déconnexion</button>
+                        <button class="nav-dd-item nav-dd-logout" id="dropdownLogoutBtn" role="menuitem">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                            Déconnexion
+                        </button>
                     </div>
                 </div>
                 <?php endif; ?>

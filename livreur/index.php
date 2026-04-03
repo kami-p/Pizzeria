@@ -1,18 +1,36 @@
 <?php
 session_start();
 require __DIR__ . '/../db_config.php';
+function jOut(array $d): never { header('Content-Type: application/json'); echo json_encode($d); exit; }
+function jOk(array $x = []): never { jOut(['ok'=>true] + $x); }
+function jErr(string $m): never   { jOut(['ok'=>false,'error'=>$m]); }
 
 // ── AJAX ACTIONS ─────────────────────────────────────────────────────────────
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
-    header('Content-Type: application/json');
-    if (empty($_SESSION['livreur_id'])) { echo json_encode(['ok'=>false,'error'=>'Non autorisé']); exit; }
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {    // Login is allowed before session check
+    if ($_GET['action'] === 'login') {
+        $input = json_decode(file_get_contents('php://input'), true) ?? [];
+        $email = trim($input['email'] ?? '');
+        $pass  = $input['password'] ?? '';
+        if (!$email || !$pass) jErr('Veuillez remplir tous les champs.');
+        $stmt  = $pdo->prepare('SELECT id_livreur, mot_de_passe, zone, nom, prenom FROM livreur WHERE email = ?');
+        $stmt->execute([$email]);
+        $row = $stmt->fetch();
+        if (!$row || !password_verify($pass, $row['mot_de_passe'])) jErr('Email ou mot de passe incorrect.');
+        unset($_SESSION['user_id'], $_SESSION['user_name'], $_SESSION['user_photo'], $_SESSION['cart']);
+        $_SESSION['livreur_id']    = $row['id_livreur'];
+        $_SESSION['livreur_email'] = $email;
+        $_SESSION['livreur_zone']  = $row['zone'];
+        $_SESSION['livreur_name']  = trim($row['prenom'] . ' ' . $row['nom']);
+        jOk();
+    }
+    if (empty($_SESSION['livreur_id'])) jErr('Non autorisé');
     $livreurId = (int) $_SESSION['livreur_id'];
     $input = json_decode(file_get_contents('php://input'), true);
 
     // Accept an order (assign self)
     if ($_GET['action'] === 'accept') {
         $orderId = (int)($input['id_commande'] ?? 0);
-        if (!$orderId) { echo json_encode(['ok'=>false,'error'=>'Commande invalide']); exit; }
+        if (!$orderId) jErr('Commande invalide');
         // Insert or update livraison row
         $exists = $pdo->prepare('SELECT id_livraison FROM livraison WHERE id_commande = ?');
         $exists->execute([$orderId]);
@@ -23,24 +41,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
             $pdo->prepare('INSERT INTO livraison (id_commande, id_livreur, statut_livraison) VALUES (?,?,\'en_cours\')')
                 ->execute([$orderId, $livreurId]);
         }
-        echo json_encode(['ok'=>true]);
-        exit;
+        jOk();
     }
 
     // Mark as delivered
     if ($_GET['action'] === 'deliver') {
         $orderId = (int)($input['id_commande'] ?? 0);
-        if (!$orderId) { echo json_encode(['ok'=>false,'error'=>'Commande invalide']); exit; }
-        $pdo->prepare('UPDATE commande SET statut_commande=\'livree\' WHERE id_commande=? AND statut_commande=\'en_livraison\'')
+        if (!$orderId) jErr('Commande invalide');
+        $pdo->prepare("UPDATE commande SET statut_commande='livree' WHERE id_commande=? AND statut_commande='en_livraison'")
             ->execute([$orderId]);
-        $pdo->prepare('UPDATE livraison SET statut_livraison=\'livree\', date_livraison=NOW() WHERE id_commande=? AND id_livreur=?')
+        $pdo->prepare("UPDATE livraison SET statut_livraison='livree', date_livraison=NOW() WHERE id_commande=? AND id_livreur=?")
             ->execute([$orderId, $livreurId]);
-        echo json_encode(['ok'=>true]);
-        exit;
+        jOk();
     }
 
-    echo json_encode(['ok'=>false,'error'=>'Action inconnue']);
-    exit;
+    jErr('Action inconnue');
 }
 
 // ── LOGIN ─────────────────────────────────────────────────────────────────────
@@ -48,7 +63,7 @@ $loginError = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['livreur_login'])) {
     $email = trim($_POST['email'] ?? '');
     $pass  = $_POST['password'] ?? '';
-    $stmt  = $pdo->prepare('SELECT id_livreur, mot_de_passe, zone FROM livreur WHERE email = ?');
+    $stmt  = $pdo->prepare('SELECT id_livreur, mot_de_passe, zone, nom, prenom FROM livreur WHERE email = ?');
     $stmt->execute([$email]);
     $row = $stmt->fetch();
     if ($row && password_verify($pass, $row['mot_de_passe'])) {
@@ -58,6 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['livreur_login'])) {
         $_SESSION['livreur_id']    = $row['id_livreur'];
         $_SESSION['livreur_email'] = $email;
         $_SESSION['livreur_zone']  = $row['zone'];
+        $_SESSION['livreur_name']  = trim($row['prenom'] . ' ' . $row['nom']);
         header('Location: index.php');
         exit;
     }
@@ -131,7 +147,7 @@ if ($isLivreur) {
 }
 
 // ── PREPARE FOR HEADER ───────────────────────────────────────────────────────
-$sessionUser  = $isLivreur ? $_SESSION['livreur_email'] : null;
+$sessionUser  = $isLivreur ? ($_SESSION['livreur_name'] ?? $_SESSION['livreur_email']) : null;
 $sessionPhoto = null;
 $basePath     = '../';
 $hideNavExtras = false;
@@ -161,7 +177,7 @@ $hideNavExtras = false;
         <?php if ($loginError): ?>
             <div class="lf-error"><?= htmlspecialchars($loginError) ?></div>
         <?php endif; ?>
-        <form method="POST">
+        <form method="POST" id="livreurLoginForm">
             <div class="lf-group">
                 <label>Email</label>
                 <input type="email" name="email" required autofocus placeholder="livreur@pizza.ma">
@@ -244,7 +260,7 @@ $hideNavExtras = false;
                         <div class="ocard-addr">📍 <?= htmlspecialchars($o['adresse'] ?: '—') ?></div>
                     </div>
                     <div class="ocard-right">
-                        <span class="badge" style="background:var(--red)">⏳ Disponible</span>
+                        <span class="badge" style="background:var(--red)">⏳ En attente</span>
                         <span class="ocard-total"><?= number_format($o['total'],2) ?> DH</span>
                         <button class="btn-accept" onclick="acceptOrder(<?= $o['id_commande'] ?>, this)">🚗 Prendre</button>
                     </div>
@@ -284,7 +300,7 @@ $hideNavExtras = false;
                         <?php endif; ?>
                     </div>
                     <div class="ocard-right">
-                        <span class="badge" style="background:var(--green)">✅ Livrée</span>
+                        <span class="badge" style="background:var(--green)">✅ Livré</span>
                         <span class="ocard-total"><?= number_format($o['total'],2) ?> DH</span>
                     </div>
                 </div>

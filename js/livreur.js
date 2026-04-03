@@ -49,3 +49,36 @@
         })
         .catch(() => { alert('Erreur réseau'); btn.disabled = false; btn.textContent = '✅ Livré'; });
     }
+
+// ── AJAX: livreur login form ───────────────────────────────────────────────────
+const livreurLoginForm = document.getElementById('livreurLoginForm');
+if (livreurLoginForm) {
+    livreurLoginForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        const btn   = livreurLoginForm.querySelector('button[type="submit"]');
+        const email = livreurLoginForm.querySelector('input[name="email"]').value;
+        const pass  = livreurLoginForm.querySelector('input[name="password"]').value;
+        btn.disabled = true; btn.textContent = 'Connexion...';
+        try {
+            const r = await fetch('index.php?action=login', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({email, password: pass})
+            });
+            const d = await r.json();
+            if (d.ok) {
+                window.location.reload();
+            } else {
+                let err = livreurLoginForm.querySelector('.lf-error');
+                if (!err) {
+                    err = document.createElement('div');
+                    err.className = 'lf-error';
+                    livreurLoginForm.prepend(err);
+                }
+                err.textContent = d.error;
+                btn.disabled = false; btn.textContent = 'Se connecter';
+            }
+        } catch { btn.disabled = false; btn.textContent = 'Se connecter'; }
+    });
+}
+

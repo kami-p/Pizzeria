@@ -1,32 +1,25 @@
 <?php
 session_start();
 require __DIR__ . '/../db_config.php';
+function jOut(array $d): never { header('Content-Type: application/json'); echo json_encode($d); exit; }
+function jOk(array $x = []): never { jOut(['ok'=>true] + $x); }
+function jErr(string $m): never   { jOut(['ok'=>false,'error'=>$m]); }
 
 // Auth guard
 if (empty($_SESSION['user_id'])) {
-    // For JSON API calls return error instead of redirect
-    if (($_GET['action'] ?? '') === 'checkout') {
-        header('Content-Type: application/json');
-        echo json_encode(['ok' => false, 'error' => 'Non connecté']);
-        exit;
-    }
+    if (($_GET['action'] ?? '') !== '') jErr('Non connecté');
     header('Location: /index.php');
     exit;
 }
 
-// ── CHECKOUT ACTION (called via fetch from pizza-final2.php) ────────────────?"?
 if (($_GET['action'] ?? '') === 'checkout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    header('Content-Type: application/json');
 
     $userId  = (int) $_SESSION['user_id'];
     $cart    = $_SESSION['cart'] ?? [];
     $input   = json_decode(file_get_contents('php://input'), true);
     $methode = in_array($input['methode'] ?? '', ['cash','carte','paypal']) ? $input['methode'] : 'cash';
 
-    if (empty($cart)) {
-        echo json_encode(['ok' => false, 'error' => 'Panier vide']);
-        exit;
-    }
+    if (empty($cart)) jErr('Panier vide');
 
     $total = 0;
     foreach ($cart as $item) {
@@ -66,27 +59,21 @@ if (($_GET['action'] ?? '') === 'checkout' && $_SERVER['REQUEST_METHOD'] === 'PO
 
         $pdo->commit();
         $_SESSION['cart'] = [];
-        echo json_encode(['ok' => true, 'id_commande' => $orderId, 'total' => $total, 'methode' => $methode]);
+        jOk(['id_commande'=>$orderId,'total'=>$total,'methode'=>$methode]);
 
     } catch (Throwable $e) {
         $pdo->rollBack();
-        echo json_encode(['ok' => false, 'error' => 'Erreur serveur: ' . $e->getMessage()]);
+        jErr('Erreur serveur: '.$e->getMessage());
     }
-    exit;
 }
 
-// ── CANCEL ORDER ACTION ──────────────────────────────────────────────────────?"?
+// ── CANCEL ORDER ACTION ───────────────────────────────────────
 if (($_GET['action'] ?? '') === 'cancel_order' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    header('Content-Type: application/json');
 
     $userId  = (int) $_SESSION['user_id'];
     $input   = json_decode(file_get_contents('php://input'), true);
-    $orderId = (int) ($input['id_commande'] ?? 0);
-
-    if (!$orderId) {
-        echo json_encode(['ok' => false, 'error' => 'Commande invalide']);
-        exit;
-    }
+    $orderId = (int)($input['id_commande'] ?? 0);
+    if (!$orderId) jErr('Commande invalide');
 
     // Only allow cancellation of own orders that are still en_attente
     $stmt = $pdo->prepare('
@@ -97,16 +84,14 @@ if (($_GET['action'] ?? '') === 'cancel_order' && $_SERVER['REQUEST_METHOD'] ===
     $stmt->execute([$orderId, $userId]);
 
     if ($stmt->rowCount() > 0) {
-        echo json_encode(['ok' => true]);
+        jOk();
     } else {
-        echo json_encode(['ok' => false, 'error' => 'Impossible d\'annuler cette commande']);
+        jErr("Impossible d'annuler cette commande");
     }
-    exit;
 }
 
-// ── CLEAR HISTORY ACTION ────────────────────────────────────────────────────?"?
+// ── CLEAR HISTORY ACTION ──────────────────────────────────────
 if (($_GET['action'] ?? '') === 'clear_history' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    header('Content-Type: application/json');
     $userId = (int) $_SESSION['user_id'];
     // Only delete finalized orders (livree or annulee) — never active ones
     $stmt = $pdo->prepare('
@@ -115,31 +100,67 @@ if (($_GET['action'] ?? '') === 'clear_history' && $_SERVER['REQUEST_METHOD'] ==
           AND statut_commande IN (\'livree\', \'annulee\')
     ');
     $stmt->execute([$userId]);
-    echo json_encode(['ok' => true, 'deleted' => $stmt->rowCount()]);
-    exit;
+    jOk(['deleted'=>$stmt->rowCount()]);
+}
+
+// ── UPDATE PROFILE (AJAX) ────────────────────────────────────────────────────
+if (($_GET['action'] ?? '') === 'update_profile' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $userId    = (int) $_SESSION['user_id'];
+    $newPrenom = trim($_POST['prenom']    ?? '');
+    $newNom    = trim($_POST['nom']       ?? '');
+    $newTel    = trim($_POST['telephone'] ?? '');
+    $newAdr    = trim($_POST['adresse']   ?? '');
+    if (!$newPrenom || !$newNom) jErr('Prénom et nom sont requis.');
+    if (!$newTel || !preg_match('/^\d{10}$/', $newTel)) jErr('Le numéro de téléphone doit contenir exactement 10 chiffres.');
+
+    $row = $pdo->prepare('SELECT photo FROM client WHERE id_client=?');
+    $row->execute([$userId]);
+    $newPhoto = $row->fetchColumn() ?: null;
+
+    if (!empty($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
+        $allowed = ['image/jpeg','image/jpg','image/png','image/gif','image/webp'];
+        $mime    = mime_content_type($_FILES['photo']['tmp_name']);
+        if (!in_array($mime, $allowed)) jErr('Format de photo invalide (jpg/png/gif/webp).');
+        if ($_FILES['photo']['size'] > 2*1024*1024) jErr('Photo trop volumineuse (max 2 Mo).');
+        if ($newPhoto && file_exists(__DIR__ . '/../' . $newPhoto)) @unlink(__DIR__ . '/../' . $newPhoto);
+        $ext      = pathinfo($_FILES['photo']['name'], PATHINFO_EXTENSION);
+        $filename = 'u_' . uniqid() . '.' . strtolower($ext);
+        $dir      = __DIR__ . '/../uploads/';
+        if (!is_dir($dir)) mkdir($dir, 0755, true);
+        if (!move_uploaded_file($_FILES['photo']['tmp_name'], $dir . $filename)) jErr("Erreur lors de l'upload.");
+        $newPhoto = 'uploads/' . $filename;
+    }
+
+    $pdo->prepare('UPDATE client SET prenom=?, nom=?, telephone=?, adresse=?, photo=? WHERE id_client=?')
+        ->execute([$newPrenom, $newNom, $newTel, $newAdr, $newPhoto, $userId]);
+    $_SESSION['user_name']  = $newPrenom . ' ' . $newNom;
+    $_SESSION['user_photo'] = $newPhoto;
+    jOk(['photo'=>$newPhoto, 'name'=>$newPrenom.' '.$newNom]);
+}
+
+// ── CHANGE PASSWORD (AJAX) ───────────────────────────────────────────────────
+if (($_GET['action'] ?? '') === 'change_password' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $userId    = (int) $_SESSION['user_id'];
+    $input     = json_decode(file_get_contents('php://input'), true) ?? [];
+    $currentPw = $input['current_password'] ?? '';
+    $newPw     = $input['new_password']     ?? '';
+    $confirmPw = $input['confirm_password'] ?? '';
+
+    $row = $pdo->prepare('SELECT mot_de_passe FROM client WHERE id_client=?');
+    $row->execute([$userId]);
+    $hash = $row->fetchColumn();
+
+    if (!password_verify($currentPw, $hash)) jErr('Mot de passe actuel incorrect.');
+    if (strlen($newPw) < 6) jErr('Le mot de passe doit contenir au moins 6 caractères.');
+    if ($newPw !== $confirmPw) jErr('Les mots de passe ne correspondent pas.');
+    $pdo->prepare('UPDATE client SET mot_de_passe=? WHERE id_client=?')
+        ->execute([password_hash($newPw, PASSWORD_DEFAULT), $userId]);
+    jOk();
 }
 
 $userId   = (int)  $_SESSION['user_id'];
 $userName = $_SESSION['user_name']  ?? '';
 $userPhoto= $_SESSION['user_photo'] ?? null;
-
-// ── Auto-advance: en_attente ??' en_livraison after 3 minutes ────────────────?"?
-$pdo->prepare('
-    UPDATE commande
-    SET statut_commande = \'en_livraison\'
-    WHERE id_client = ?
-      AND statut_commande = \'en_attente\'
-      AND date_commande <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
-')->execute([$userId]);
-
-// ── Auto-advance: en_livraison ??' livree after 3 more minutes (6 min total) ──
-$pdo->prepare('
-    UPDATE commande
-    SET statut_commande = \'livree\'
-    WHERE id_client = ?
-      AND statut_commande = \'en_livraison\'
-      AND date_commande <= DATE_SUB(NOW(), INTERVAL 6 MINUTE)
-')->execute([$userId]);
 
 // ── Fetch full client row ────────────────────────────────────────────────────
 $stmt = $pdo->prepare('SELECT nom, prenom, email, telephone, adresse, photo FROM client WHERE id_client = ?');
@@ -196,6 +217,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
     $newPhoto  = $client['photo'];
 
     if ($newPrenom && $newNom) {
+        if (!$newTel || !preg_match('/^\d{10}$/', $newTel)) {
+            $flash = 'tel_invalid';
+        } else {
         // Handle photo upload
         if (!empty($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
             $allowed = ['image/jpeg','image/jpg','image/png','image/gif','image/webp'];
@@ -230,6 +254,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
         $userName  = $_SESSION['user_name'];
         $userPhoto = $newPhoto;
         $flash = 'success';
+        } // end else (tel valid)
     } else {
         $flash = 'error';
     }
@@ -290,6 +315,8 @@ $hideNavExtras  = false;
 </head>
 <body>
 
+<div id="profileToastContainer" class="profile-toast-container"></div>
+
 <?php include __DIR__ . '/../includes/header.php'; ?>
 
 <div class="container">
@@ -316,9 +343,11 @@ $hideNavExtras  = false;
                     <div class="flash success">✅ Profil mis à jour avec succès!</div>
                 <?php elseif ($flash === 'error'): ?>
                     <div class="flash error">❌ Veuillez remplir les champs obligatoires.</div>
+                <?php elseif ($flash === 'tel_invalid'): ?>
+                    <div class="flash error">❌ Le numéro de téléphone est obligatoire et doit contenir exactement 10 chiffres.</div>
                 <?php endif; ?>
 
-                <form method="POST" enctype="multipart/form-data">
+                <form method="POST" enctype="multipart/form-data" id="profileUpdateForm" novalidate>
                     <!-- Avatar -->
                     <div class="form-avatar-row">
                         <div class="form-avatar-preview" id="formAvatarPreview" title="Choisir une photo">
@@ -346,7 +375,7 @@ $hideNavExtras  = false;
                     </div>
                     <div class="form-group">
                         <label>Téléphone</label>
-                        <input type="tel" name="telephone" value="<?= htmlspecialchars($client['telephone'] ?? '') ?>">
+                        <input type="tel" name="telephone" id="profileTelephone" value="<?= htmlspecialchars($client['telephone'] ?? '') ?>" maxlength="10" required>
                     </div>
                     <div class="form-group">
                         <label>Adresse</label>
@@ -372,26 +401,26 @@ $hideNavExtras  = false;
                     <div class="flash error">❌ Les deux nouveaux mots de passe ne correspondent pas.</div>
                 <?php endif; ?>
 
-                <form method="POST">
+                <form method="POST" id="pwChangeForm">
                     <div class="form-group">
                         <label>Mot de passe actuel</label>
                         <div class="pw-wrap">
                             <input type="password" name="current_password" id="pwCurrent" required autocomplete="current-password">
-                            <button type="button" class="pw-eye" onclick="togglePw('pwCurrent',this)">👁</button>
+                            <button type="button" class="pw-eye" onclick="togglePw('pwCurrent',this)" tabindex="-1" aria-label="Afficher"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
                         </div>
                     </div>
                     <div class="form-group">
                         <label>Nouveau mot de passe</label>
                         <div class="pw-wrap">
                             <input type="password" name="new_password" id="pwNew" required autocomplete="new-password" minlength="6">
-                            <button type="button" class="pw-eye" onclick="togglePw('pwNew',this)">👁</button>
+                            <button type="button" class="pw-eye" onclick="togglePw('pwNew',this)" tabindex="-1" aria-label="Afficher"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
                         </div>
                     </div>
                     <div class="form-group">
                         <label>Confirmer le nouveau mot de passe</label>
                         <div class="pw-wrap">
                             <input type="password" name="confirm_password" id="pwConfirm" required autocomplete="new-password">
-                            <button type="button" class="pw-eye" onclick="togglePw('pwConfirm',this)">👁</button>
+                            <button type="button" class="pw-eye" onclick="togglePw('pwConfirm',this)" tabindex="-1" aria-label="Afficher"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
                         </div>
                     </div>
                     <button type="submit" name="change_password" class="save-btn">🔒 Modifier le mot de passe</button>
@@ -484,11 +513,9 @@ $hideNavExtras  = false;
                                 <span class="order-date"><?= date('d/m/Y H:i', strtotime($order['date_commande'])) ?></span>
                             </div>
                             <div class="order-right">
-                                <button class="reorder-btn" onclick="event.stopPropagation(); reorderOrder(<?= $order['id_commande'] ?>)" title="Commander à nouveau">
-                                    🔄 Recommander
-                                </button>
                                 <span class="order-status-pill" style="background:<?= $st['color'] ?>"><?= $st['icon'] ?> <?= $st['label'] ?></span>
                                 <span class="order-total"><?= number_format($order['total'], 2) ?> DH</span>
+                                <button class="reorder-btn" onclick="event.stopPropagation(); reorderOrder(<?= $order['id_commande'] ?>)" title="Commander à nouveau">🔄</button>
                                 <span class="order-chevron">›</span>
                             </div>
                         </div>

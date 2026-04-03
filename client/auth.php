@@ -55,6 +55,7 @@ if ($action === 'register') {
 
     if (!$nom || !$prenom || !$email || !$pass || !$telephone || !$adresse) resp(false, 'Veuillez remplir tous les champs.');
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) resp(false, 'Email invalide.');
+    if (!preg_match('/^\d{10}$/', $telephone)) resp(false, 'Le numéro de téléphone doit contenir exactement 10 chiffres.');
     if (strlen($pass) < 6) resp(false, 'Le mot de passe doit contenir au moins 6 caractères.');
 
     // ── Handle optional profile photo ────────────────────────────────────────

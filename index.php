@@ -164,11 +164,9 @@ try {
                     <label for="loginPassword">Mot de passe</label>
                     <div class="input-wrapper">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                        <input type="password" id="loginPassword" placeholder="••••••••">
+                        <input type="password" id="loginPassword" placeholder="••••••••" class="has-eye">
+                        <button type="button" class="pw-eye-btn" onclick="togglePw(this)" tabindex="-1" aria-label="Afficher le mot de passe"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
                     </div>
-                </div>
-                <div class="login-options">
-                    <label class="remember-me"><input type="checkbox"> Se souvenir de moi</label>
                 </div>
                 <button class="login-submit-btn" id="loginSubmitBtn">Se connecter</button>
                 <div class="login-divider"><span>ou</span></div>
@@ -196,7 +194,7 @@ try {
                     <label for="regTelephone">Téléphone</label>
                     <div class="input-wrapper">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.6 3.37A2 2 0 0 1 3.56 1h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.73a16 16 0 0 0 6.29 6.29l1.85-1.85a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-                        <input type="tel" id="regTelephone" placeholder="0612345678">
+                        <input type="tel" id="regTelephone" placeholder="0612345678" pattern="[0-9]{10}" maxlength="10">
                     </div>
                 </div>
                 <div class="input-group">
@@ -217,14 +215,16 @@ try {
                     <label for="regPassword">Mot de passe <small style="color:#999">(min. 6 caractères)</small></label>
                     <div class="input-wrapper">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                        <input type="password" id="regPassword" placeholder="••••••••">
+                        <input type="password" id="regPassword" placeholder="••••••••" class="has-eye">
+                        <button type="button" class="pw-eye-btn" onclick="togglePw(this)" tabindex="-1" aria-label="Afficher le mot de passe"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
                     </div>
                 </div>
                 <div class="input-group">
                     <label for="regConfirmPassword">Confirmer le mot de passe</label>
                     <div class="input-wrapper">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                        <input type="password" id="regConfirmPassword" placeholder="••••••••">
+                        <input type="password" id="regConfirmPassword" placeholder="••••••••" class="has-eye">
+                        <button type="button" class="pw-eye-btn" onclick="togglePw(this)" tabindex="-1" aria-label="Afficher le mot de passe"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
                     </div>
                 </div>
                 <div class="avatar-picker">
@@ -268,7 +268,7 @@ try {
         </div>
         <div class="cart-footer">
             <div class="cart-total">
-                <span class="cart-total-label">Total:</span>
+                <span class="cart-total-label">Total :</span>
                 <span class="cart-total-amount" id="cartTotal">0 DH</span>
             </div>
             <button class="checkout-btn" id="checkoutBtn" disabled>Passer la commande</button>

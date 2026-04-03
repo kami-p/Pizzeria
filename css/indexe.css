@@ -677,7 +677,7 @@
             align-items: center;
         }
 
-        .input-wrapper svg {
+        .input-wrapper > svg {
             position: absolute;
             left: 14px;
             width: 18px; height: 18px;
@@ -703,6 +703,26 @@
         }
 
         .input-wrapper input::placeholder { color: #bbb; }
+
+        .input-wrapper input[type="password"]::-ms-reveal,
+        .input-wrapper input[type="password"]::-ms-clear { display:none; }
+
+        .input-wrapper .pw-eye-btn {
+            position: absolute;
+            right: 12px;
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 4px;
+            color: #bbb;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.15s;
+            line-height: 1;
+        }
+        .input-wrapper .pw-eye-btn:hover { color: var(--red); }
+        .input-wrapper input.has-eye { padding-right: 2.8rem; }
 
         .login-options {
             display: flex;

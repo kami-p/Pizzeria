@@ -2,9 +2,50 @@
 session_start();
 require __DIR__ . '/../db_config.php';
 
+// ── HELPERS ──────────────────────────────────────────────────────────────────
+function uploadImg(string $key, string $dir, string $keep): string {
+    if (!isset($_FILES[$key]) || $_FILES[$key]['error'] !== UPLOAD_ERR_OK) return $keep;
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($_FILES[$key]['tmp_name']);
+    $exts = ['image/jpeg'=>'jpg','image/png'=>'png','image/gif'=>'gif','image/webp'=>'webp'];
+    if (!isset($exts[$mime])) return $keep;
+    @mkdir(__DIR__.'/../'.$dir, 0755, true);
+    $fn = uniqid('img_', true).'.'.$exts[$mime];
+    @move_uploaded_file($_FILES[$key]['tmp_name'], __DIR__.'/../'.$dir.'/'.$fn);
+    return $dir.'/'.$fn;
+}
+function jOut(array $d): never { header('Content-Type: application/json'); echo json_encode($d); exit; }
+function jOk(array $x = []): never { jOut(['ok'=>true] + $x); }
+function jErr(string $m): never   { jOut(['ok'=>false,'error'=>$m]); }
+function pwBtn(): string {
+    static $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+    return '<button type="button" class="pw-toggle" onclick="togglePw(this)" tabindex="-1" aria-label="Afficher le mot de passe">'.$svg.'</button>';
+}
+function statusSelect(int $id, string $cur): string {
+    $opts = ['en_attente'=>'En attente','en_livraison'=>'En livraison','livree'=>'Livrée','annulee'=>'Annulée'];
+    $html = '<select class="status-select" onchange="updateStatus('.$id.',this)">';
+    foreach ($opts as $v => $l) $html .= '<option value="'.$v.'"'.($cur===$v?' selected':'').'>'.$l.'</option>';
+    return $html.'</select>';
+}
+
 // ── AJAX ACTIONS ─────────────────────────────────────────────────────────────
 
-// Admin login
+// AJAX: admin login (JSON)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'admin_login') {
+    $input = json_decode(file_get_contents('php://input'), true) ?? [];
+    $email = trim($input['email'] ?? '');
+    $pass  = $input['password'] ?? '';
+    if (!$email || !$pass) jErr('Veuillez remplir tous les champs.');
+    $row = $pdo->prepare('SELECT id_administrateur, nom, mot_de_passe FROM administrateur WHERE email = ?');
+    $row->execute([$email]);
+    $admin = $row->fetch();
+    if (!$admin || !password_verify($pass, $admin['mot_de_passe'])) jErr('Email ou mot de passe incorrect.');
+    $_SESSION['admin_id']    = $admin['id_administrateur'];
+    $_SESSION['admin_email'] = $email;
+    $_SESSION['admin_nom']   = $admin['nom'];
+    jOk();
+}
+
+// Admin login (traditional form fallback)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['admin_login'])) {
     $email = trim($_POST['email'] ?? '');
     $pass  = $_POST['password'] ?? '';
@@ -69,36 +110,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_admin_profile'
 
 // AJAX: update order status
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
-    header('Content-Type: application/json');
-    if (empty($_SESSION['admin_id'])) { echo json_encode(['ok'=>false,'error'=>'Non autorisé']); exit; }
-
+    if (empty($_SESSION['admin_id'])) jErr('Non autorisé');
     $input = json_decode(file_get_contents('php://input'), true);
 
     if ($_GET['action'] === 'update_status') {
-        $id     = (int) ($input['id_commande'] ?? 0);
+        $id     = (int)($input['id_commande'] ?? 0);
         $status = $input['statut'] ?? '';
-        $allowed = ['en_attente','en_livraison','livree','annulee'];
-        if (!$id || !in_array($status, $allowed)) { echo json_encode(['ok'=>false,'error'=>'Données invalides']); exit; }
+        if (!$id || !in_array($status, ['en_attente','en_livraison','livree','annulee'])) jErr('Données invalides');
         $pdo->prepare('UPDATE commande SET statut_commande=? WHERE id_commande=?')->execute([$status, $id]);
-        echo json_encode(['ok'=>true]);
-        exit;
+        jOk();
     }
 
-    if ($_GET['action'] === 'toggle_item') {
-        echo json_encode(['ok'=>false,'error'=>'Fonctionnalité non disponible.']);
-        exit;
-    }
+    if ($_GET['action'] === 'toggle_item') jErr('Fonctionnalité non disponible.');
 
     if ($_GET['action'] === 'delete_client') {
         $id = (int)($input['id_client'] ?? 0);
-        if (!$id) { echo json_encode(['ok'=>false,'error'=>'ID invalide']); exit; }
+        if (!$id) jErr('ID invalide');
         try {
             $pdo->prepare('DELETE FROM client WHERE id_client = ?')->execute([$id]);
-            echo json_encode(['ok'=>true]);
-        } catch (Throwable $e) {
-            echo json_encode(['ok'=>false,'error'=>'Ce client a des commandes actives.']);
+            jOk();
+        } catch (Throwable) {
+            jErr('Ce client a des commandes actives.');
         }
-        exit;
     }
 
     if ($_GET['action'] === 'create_livreur') {
@@ -108,29 +141,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
         $nom    = trim($_POST['nom'] ?? '');
         $prenom = trim($_POST['prenom'] ?? '');
         $tel    = trim($_POST['telephone'] ?? '');
-        if (!$email || !$pass || !$nom || !$prenom) { echo json_encode(['ok'=>false,'error'=>'Nom, prénom, email et mot de passe sont requis']); exit; }
-        $photo = null;
-        if (isset($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
-            $finfo = new finfo(FILEINFO_MIME_TYPE);
-            $mime  = $finfo->file($_FILES['photo']['tmp_name']);
-            $exts  = ['image/jpeg'=>'jpg','image/png'=>'png','image/gif'=>'gif','image/webp'=>'webp'];
-            if (array_key_exists($mime, $exts)) {
-                @mkdir(__DIR__ . '/../uploads/livreurs', 0755, true);
-                $fn = uniqid('lv_', true) . '.' . $exts[$mime];
-                @move_uploaded_file($_FILES['photo']['tmp_name'], __DIR__ . '/../uploads/livreurs/' . $fn);
-                $photo = 'uploads/livreurs/' . $fn;
-            }
-        }
+        if (!$email || !$pass || !$nom || !$prenom) jErr('Nom, prénom, email et mot de passe sont requis');
+        $photo = uploadImg('photo', 'uploads/livreurs', '') ?: null;
         try {
             $hash = password_hash($pass, PASSWORD_BCRYPT);
-            $s = $pdo->prepare('INSERT INTO livreur (nom, prenom, telephone, email, mot_de_passe, zone, photo) VALUES (?,?,?,?,?,?,?)');
-            $s->execute([$nom, $prenom, $tel ?: null, $email, $hash, $zone ?: null, $photo]);
-            echo json_encode(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'photo'=>$photo]);
+            $pdo->prepare('INSERT INTO livreur (nom, prenom, telephone, email, mot_de_passe, zone, photo) VALUES (?,?,?,?,?,?,?)')
+                ->execute([$nom, $prenom, $tel ?: null, $email, $hash, $zone ?: null, $photo]);
+            jOk(['id'=>(int)$pdo->lastInsertId(),'photo'=>$photo]);
         } catch (Throwable $e) {
-            $msg = str_contains($e->getMessage(),'Duplicate') ? 'Cet email est déjà utilisé.' : 'Erreur serveur.';
-            echo json_encode(['ok'=>false,'error'=>$msg]);
+            jErr(str_contains($e->getMessage(),'Duplicate') ? 'Cet email est déjà utilisé.' : 'Erreur serveur.');
         }
-        exit;
     }
 
     if ($_GET['action'] === 'update_livreur') {
@@ -141,19 +161,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
         $email  = trim($_POST['email'] ?? '');
         $zone   = trim($_POST['zone'] ?? '');
         $pass   = trim($_POST['password'] ?? '');
-        if (!$id || !$email || !$nom || !$prenom) { echo json_encode(['ok'=>false,'error'=>'Nom, prénom et email sont requis']); exit; }
-        $photo = trim($_POST['current_photo'] ?? '') ?: null;
-        if (isset($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
-            $finfo = new finfo(FILEINFO_MIME_TYPE);
-            $mime  = $finfo->file($_FILES['photo']['tmp_name']);
-            $exts  = ['image/jpeg'=>'jpg','image/png'=>'png','image/gif'=>'gif','image/webp'=>'webp'];
-            if (array_key_exists($mime, $exts)) {
-                @mkdir(__DIR__ . '/../uploads/livreurs', 0755, true);
-                $fn = uniqid('lv_', true) . '.' . $exts[$mime];
-                @move_uploaded_file($_FILES['photo']['tmp_name'], __DIR__ . '/../uploads/livreurs/' . $fn);
-                $photo = 'uploads/livreurs/' . $fn;
-            }
-        }
+        if (!$id || !$email || !$nom || !$prenom) jErr('Nom, prénom et email sont requis');
+        $photo = uploadImg('photo', 'uploads/livreurs', trim($_POST['current_photo'] ?? '')) ?: null;
         try {
             if ($pass) {
                 $hash = password_hash($pass, PASSWORD_BCRYPT);
@@ -163,28 +172,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
                 $pdo->prepare('UPDATE livreur SET nom=?, prenom=?, telephone=?, email=?, zone=?, photo=? WHERE id_livreur=?')
                     ->execute([$nom, $prenom, $tel ?: null, $email, $zone ?: null, $photo, $id]);
             }
-            echo json_encode(['ok'=>true,'photo'=>$photo]);
+            jOk(['photo'=>$photo]);
         } catch (Throwable $e) {
-            $msg = str_contains($e->getMessage(),'Duplicate') ? 'Cet email est déjà utilisé.' : 'Erreur serveur.';
-            echo json_encode(['ok'=>false,'error'=>$msg]);
+            jErr(str_contains($e->getMessage(),'Duplicate') ? 'Cet email est déjà utilisé.' : 'Erreur serveur.');
         }
-        exit;
     }
 
     if ($_GET['action'] === 'delete_livreur') {
         $id = (int)($input['id_livreur'] ?? 0);
-        if (!$id) { echo json_encode(['ok'=>false,'error'=>'ID invalide']); exit; }
+        if (!$id) jErr('ID invalide');
         $pdo->prepare('DELETE FROM livreur WHERE id_livreur = ?')->execute([$id]);
-        echo json_encode(['ok'=>true]);
-        exit;
+        jOk();
     }
 
     if ($_GET['action'] === 'delete_avis') {
         $id = (int)($input['id_avis'] ?? 0);
-        if (!$id) { echo json_encode(['ok'=>false,'error'=>'ID invalide']); exit; }
+        if (!$id) jErr('ID invalide');
         $pdo->prepare('DELETE FROM avis WHERE id_avis = ?')->execute([$id]);
-        echo json_encode(['ok'=>true]);
-        exit;
+        jOk();
     }
 
     // ── PIZZA CRUD ──
@@ -194,43 +199,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
         $prix  = (float)($_POST['prix'] ?? 0);
         $desc  = trim($_POST['description'] ?? '');
         $taille= trim($_POST['taille'] ?? '');
-        if (!$nom || $prix <= 0) { echo json_encode(['ok'=>false,'error'=>'Nom et prix requis']); exit; }
-        $uploadImg = function(string $key, string $keep): string {
-            if (!isset($_FILES[$key]) || $_FILES[$key]['error'] === UPLOAD_ERR_NO_FILE) return $keep;
-            if ($_FILES[$key]['error'] !== UPLOAD_ERR_OK) return $keep;
-            $finfo = new finfo(FILEINFO_MIME_TYPE);
-            $mime  = $finfo->file($_FILES[$key]['tmp_name']);
-            $exts  = ['image/jpeg'=>'jpg','image/png'=>'png','image/gif'=>'gif','image/webp'=>'webp'];
-            if (!array_key_exists($mime, $exts)) return $keep;
-            $fn = uniqid('img_', true) . '.' . $exts[$mime];
-            @move_uploaded_file($_FILES[$key]['tmp_name'], __DIR__ . '/../uploads/pizzas/' . $fn);
-            return 'uploads/pizzas/' . $fn;
-        };
-        $img  = $uploadImg('image',  trim($_POST['current_image']  ?? ''));
-        $img2 = $uploadImg('image2', trim($_POST['current_image2'] ?? ''));
-        $img3 = $uploadImg('image3', trim($_POST['current_image3'] ?? ''));
+        if (!$nom || $prix <= 0) jErr('Nom et prix requis');
+        $img  = uploadImg('image',  'uploads/pizzas', trim($_POST['current_image']  ?? ''));
+        $img2 = uploadImg('image2', 'uploads/pizzas', trim($_POST['current_image2'] ?? ''));
+        $img3 = uploadImg('image3', 'uploads/pizzas', trim($_POST['current_image3'] ?? ''));
         if ($id) {
             $pdo->prepare('UPDATE pizza SET nom_pizza=?, prix_pizza=?, image_pizza=?, image_pizza2=?, image_pizza3=?, description=?, taille=? WHERE id_pizza=?')
                 ->execute([$nom, $prix, $img ?: null, $img2 ?: null, $img3 ?: null, $desc ?: null, $taille ?: null, $id]);
-            echo json_encode(['ok'=>true,'id'=>$id,'new'=>false]);
+            jOk(['id'=>$id,'new'=>false]);
         } else {
             $pdo->prepare('INSERT INTO pizza (nom_pizza, prix_pizza, image_pizza, image_pizza2, image_pizza3, description, taille) VALUES (?,?,?,?,?,?,?)')
                 ->execute([$nom, $prix, $img ?: null, $img2 ?: null, $img3 ?: null, $desc ?: null, $taille ?: null]);
-            echo json_encode(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'new'=>true]);
+            jOk(['id'=>(int)$pdo->lastInsertId(),'new'=>true]);
         }
-        exit;
     }
 
     if ($_GET['action'] === 'delete_pizza') {
         $id = (int)($input['id'] ?? 0);
-        if (!$id) { echo json_encode(['ok'=>false,'error'=>'ID invalide']); exit; }
+        if (!$id) jErr('ID invalide');
         try {
             $pdo->prepare('DELETE FROM pizza WHERE id_pizza=?')->execute([$id]);
-            echo json_encode(['ok'=>true]);
-        } catch (Throwable $e) {
-            echo json_encode(['ok'=>false,'error'=>'Cette pizza est liée à des commandes existantes.']);
+            jOk();
+        } catch (Throwable) {
+            jErr('Cette pizza est liée à des commandes existantes.');
         }
-        exit;
     }
 
     // ── BOISSON CRUD ──
@@ -239,41 +231,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
         $nom  = trim($_POST['nom'] ?? '');
         $prix = (float)($_POST['prix'] ?? 0);
         $vol  = trim($_POST['volume'] ?? '');
-        if (!$nom || $prix <= 0) { echo json_encode(['ok'=>false,'error'=>'Nom et prix requis']); exit; }
-        $keep = trim($_POST['current_image'] ?? '');
-        $img  = $keep;
-        if (isset($_FILES['image']) && $_FILES['image']['error'] === UPLOAD_ERR_OK) {
-            $finfo = new finfo(FILEINFO_MIME_TYPE);
-            $mime  = $finfo->file($_FILES['image']['tmp_name']);
-            $exts  = ['image/jpeg'=>'jpg','image/png'=>'png','image/gif'=>'gif','image/webp'=>'webp'];
-            if (array_key_exists($mime, $exts)) {
-                $fn = uniqid('img_', true) . '.' . $exts[$mime];
-                @move_uploaded_file($_FILES['image']['tmp_name'], __DIR__ . '/../uploads/boissons/' . $fn);
-                $img = 'uploads/boissons/' . $fn;
-            }
-        }
+        if (!$nom || $prix <= 0) jErr('Nom et prix requis');
+        $img = uploadImg('image', 'uploads/boissons', trim($_POST['current_image'] ?? ''));
         if ($id) {
             $pdo->prepare('UPDATE boisson SET nom_boisson=?, prix_boisson=?, image_boisson=?, volume=? WHERE id_boisson=?')
                 ->execute([$nom, $prix, $img ?: null, $vol ?: null, $id]);
-            echo json_encode(['ok'=>true,'id'=>$id,'new'=>false]);
+            jOk(['id'=>$id,'new'=>false]);
         } else {
             $pdo->prepare('INSERT INTO boisson (nom_boisson, prix_boisson, image_boisson, volume) VALUES (?,?,?,?)')
                 ->execute([$nom, $prix, $img ?: null, $vol ?: null]);
-            echo json_encode(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'new'=>true]);
+            jOk(['id'=>(int)$pdo->lastInsertId(),'new'=>true]);
         }
-        exit;
     }
 
     if ($_GET['action'] === 'delete_boisson') {
         $id = (int)($input['id'] ?? 0);
-        if (!$id) { echo json_encode(['ok'=>false,'error'=>'ID invalide']); exit; }
+        if (!$id) jErr('ID invalide');
         try {
             $pdo->prepare('DELETE FROM boisson WHERE id_boisson=?')->execute([$id]);
-            echo json_encode(['ok'=>true]);
-        } catch (Throwable $e) {
-            echo json_encode(['ok'=>false,'error'=>'Cette boisson est liée à des commandes existantes.']);
+            jOk();
+        } catch (Throwable) {
+            jErr('Cette boisson est liée à des commandes existantes.');
         }
-        exit;
     }
 
     // ── PROMO CRUD ──
@@ -284,42 +263,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
         $debut   = trim($_POST['date_debut'] ?? '');
         $fin     = trim($_POST['date_fin'] ?? '');
         $id_pizza = ($_POST['id_pizza'] ?? '') !== '' ? (int)$_POST['id_pizza'] : null;
-        $keep    = trim($_POST['current_image'] ?? '');
-        $img     = $keep;
-        if (isset($_FILES['image']) && $_FILES['image']['error'] === UPLOAD_ERR_OK) {
-            $finfo = new finfo(FILEINFO_MIME_TYPE);
-            $mime  = $finfo->file($_FILES['image']['tmp_name']);
-            $exts  = ['image/jpeg'=>'jpg','image/png'=>'png','image/gif'=>'gif','image/webp'=>'webp'];
-            if (array_key_exists($mime, $exts)) {
-                @mkdir(__DIR__ . '/../uploads/promos', 0755, true);
-                $fn = uniqid('img_', true) . '.' . $exts[$mime];
-                @move_uploaded_file($_FILES['image']['tmp_name'], __DIR__ . '/../uploads/promos/' . $fn);
-                $img = 'uploads/promos/' . $fn;
-            }
-        }
+        $img = uploadImg('image', 'uploads/promos', trim($_POST['current_image'] ?? ''));
         if ($id) {
             $pdo->prepare('UPDATE promotion SET taux_reduction=?, statut=?, date_debut=?, date_fin=?, image_promotion=?, id_pizza=? WHERE id_promotion=?')
                 ->execute([$taux, $statut ?: null, $debut ?: null, $fin ?: null, $img ?: null, $id_pizza, $id]);
-            echo json_encode(['ok'=>true,'id'=>$id,'new'=>false]);
+            jOk(['id'=>$id,'new'=>false]);
         } else {
             $pdo->prepare('INSERT INTO promotion (taux_reduction, statut, date_debut, date_fin, image_promotion, id_pizza) VALUES (?,?,?,?,?,?)')
                 ->execute([$taux, $statut ?: null, $debut ?: null, $fin ?: null, $img ?: null, $id_pizza]);
-            echo json_encode(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'new'=>true]);
+            jOk(['id'=>(int)$pdo->lastInsertId(),'new'=>true]);
         }
-        exit;
     }
 
     if ($_GET['action'] === 'delete_promo') {
         $id = (int)($input['id'] ?? 0);
-        if (!$id) { echo json_encode(['ok'=>false,'error'=>'ID invalide']); exit; }
+        if (!$id) jErr('ID invalide');
         $pdo->prepare('DELETE FROM promotion WHERE id_promotion=?')->execute([$id]);
-        echo json_encode(['ok'=>true]);
-        exit;
+        jOk();
     }
 
     if ($_GET['action'] === 'get_client_orders') {
         $id = (int)($input['id_client'] ?? 0);
-        if (!$id) { echo json_encode(['ok'=>false,'error'=>'ID invalide']); exit; }
+        if (!$id) jErr('ID invalide');
         $rows = $pdo->prepare("
             SELECT id_commande, date_commande, statut_commande, total
             FROM commande
@@ -343,13 +308,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
             $ord['lines'] = $lines->fetchAll(PDO::FETCH_ASSOC);
         }
         unset($ord);
-        echo json_encode(['ok'=>true,'orders'=>$orders]);
-        exit;
+        jOk(['orders'=>$orders]);
     }
 
     if ($_GET['action'] === 'get_order_details') {
         $id = (int)($input['id_commande'] ?? 0);
-        if (!$id) { echo json_encode(['ok'=>false,'error'=>'ID invalide']); exit; }
+        if (!$id) jErr('ID invalide');
         $rows = $pdo->prepare("
             SELECT
                 COALESCE(p.nom_pizza, b.nom_boisson) AS nom,
@@ -361,18 +325,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
             WHERE lc.id_commande = ?
         ");
         $rows->execute([$id]);
-        echo json_encode(['ok'=>true,'lines'=>$rows->fetchAll(PDO::FETCH_ASSOC)]);
-        exit;
+        jOk(['lines'=>$rows->fetchAll(PDO::FETCH_ASSOC)]);
     }
 
-    echo json_encode(['ok'=>false,'error'=>'Action inconnue']);
-    exit;
+    if ($_GET['action'] === 'admin_update_info') {
+        $nom   = trim($input['nom']   ?? '');
+        $email = trim($input['email'] ?? '');
+        if (!$nom || !$email) jErr('Nom et email sont requis.');
+        $pdo->prepare('UPDATE administrateur SET nom=?, email=? WHERE id_administrateur=?')
+            ->execute([$nom, $email, $_SESSION['admin_id']]);
+        $_SESSION['admin_email'] = $email;
+        $_SESSION['admin_nom']   = $nom;
+        jOk();
+    }
+
+    if ($_GET['action'] === 'admin_change_password') {
+        $currentPw = $input['current_password'] ?? '';
+        $newPw     = $input['new_password']     ?? '';
+        $confirmPw = $input['confirm_password'] ?? '';
+        $row = $pdo->prepare('SELECT mot_de_passe FROM administrateur WHERE id_administrateur=?');
+        $row->execute([$_SESSION['admin_id']]);
+        $hash = $row->fetchColumn();
+        if (!password_verify($currentPw, $hash)) jErr('Mot de passe actuel incorrect.');
+        if ($newPw !== $confirmPw) jErr('Les mots de passe ne correspondent pas.');
+        if (strlen($newPw) < 4) jErr('Mot de passe trop court (min. 4 caractères).');
+        $pdo->prepare('UPDATE administrateur SET mot_de_passe=? WHERE id_administrateur=?')
+            ->execute([password_hash($newPw, PASSWORD_BCRYPT), $_SESSION['admin_id']]);
+        jOk();
+    }
+
+    jErr('Action inconnue');
 }
 
 // ── CHART DATA (GET) ─────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['action']) && $_GET['action'] === 'get_chart_data') {
-    header('Content-Type: application/json');
-    if (empty($_SESSION['admin_id'])) { echo json_encode(['ok'=>false,'error'=>'Non autorisé']); exit; }
+    if (empty($_SESSION['admin_id'])) jErr('Non autorisé');
     $range = $_GET['range'] ?? '7';
     if ($range === 'year') {
         $rows = $pdo->query("
@@ -394,8 +381,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['action']) && $_GET['act
             ORDER BY day
         ")->fetchAll(PDO::FETCH_ASSOC);
     }
-    echo json_encode(['ok'=>true,'rows'=>$rows,'range'=>$range]);
-    exit;
+    jOk(['rows'=>$rows,'range'=>$range]);
 }
 
 // ── GUARD ────────────────────────────────────────────────────────────────────
@@ -627,12 +613,16 @@ function stBadge(string $s): string {
     .add-btn:hover { background:#c01020; }
 
     /* ── MENU CARD ACTIONS ── */
-    .menu-actions { display:flex; gap:.4rem; margin-top:.5rem; }
-    .action-btn { flex:1; padding:.3rem .4rem; border:none; border-radius:7px; font-family:'Poppins',sans-serif; font-size:.72rem; font-weight:700; cursor:pointer; white-space:nowrap; }
-    .action-btn.edit { background:#f0f4ff; color:#4f46e5; }
-    .action-btn.edit:hover { background:#e0e7ff; }
-    .action-btn.del  { background:#fef2f2; color:#ef4444; }
-    .action-btn.del:hover  { background:#fee2e2; }
+    .menu-item { position:relative; }
+    .menu-actions { position:absolute; top:.5rem; right:.5rem; }
+    .menu-dots-btn { border:none; background:rgba(255,255,255,.85); backdrop-filter:blur(4px); border-radius:50%; width:28px; height:28px; font-size:1rem; cursor:pointer; display:flex; align-items:center; justify-content:center; box-shadow:0 1px 4px rgba(0,0,0,.15); transition:background .15s; }
+    .menu-dots-btn:hover { background:#fff; }
+    .menu-dots-dropdown { display:none; position:absolute; top:32px; right:0; background:#fff; border:1.5px solid #f0f0f0; border-radius:10px; box-shadow:0 6px 20px rgba(0,0,0,.12); min-width:130px; z-index:200; overflow:hidden; }
+    .menu-dots-dropdown.open { display:block; }
+    .menu-dd-item { display:flex; align-items:center; gap:.5rem; width:100%; padding:.55rem .9rem; border:none; background:none; font-family:'Poppins',sans-serif; font-size:.8rem; font-weight:600; cursor:pointer; text-align:left; transition:background .12s; }
+    .menu-dd-item:hover { background:#f5f5f5; }
+    .menu-dd-item.edit { color:#4f46e5; }
+    .menu-dd-item.del  { color:#ef4444; }
 
     /* ── MODAL ── */
     .mf-group { margin-bottom:.85rem; }
@@ -684,6 +674,22 @@ function stBadge(string $s): string {
         .menu-grid { grid-template-columns:1fr 1fr; }
         .topbar-meta { display:none; }
     }
+
+    /* ── PASSWORD TOGGLE ── */
+    .pw-wrap { position:relative; display:flex; align-items:center; }
+    .pw-wrap input { flex:1; padding-right:2.6rem !important; }
+    .pw-toggle { position:absolute; right:.55rem; background:none; border:none; cursor:pointer; padding:.25rem; color:#bbb; transition:color .15s; display:flex; align-items:center; justify-content:center; flex-shrink:0; line-height:1; }
+    .pw-toggle:hover { color:var(--red); }
+    input[type="password"]::-ms-reveal, input[type="password"]::-ms-clear { display:none; }
+
+    /* ── PAGINATION ── */
+    .pagination-container { padding:.75rem 1.4rem; display:flex; justify-content:center; border-top:1px solid #f0f0f0; }
+    .pagination { display:flex; align-items:center; gap:.3rem; flex-wrap:wrap; justify-content:center; }
+    .page-btn { min-width:34px; height:34px; padding:0 .65rem; border:1.5px solid #e5e5e5; border-radius:8px; background:#fff; font-family:'Poppins',sans-serif; font-size:.82rem; font-weight:600; color:#555; cursor:pointer; transition:all .15s; }
+    .page-btn:hover:not(:disabled) { border-color:var(--red); color:var(--red); }
+    .page-btn.active { background:var(--red); border-color:var(--red); color:#fff; }
+    .page-btn:disabled { opacity:.4; cursor:not-allowed; }
+    .page-ellipsis { color:#bbb; font-size:.85rem; padding:0 .2rem; line-height:34px; }
 </style>
 </head>
 <body>
@@ -697,14 +703,17 @@ function stBadge(string $s): string {
         <?php if (!empty($loginError)): ?>
             <div class="lf-error"><?= htmlspecialchars($loginError) ?></div>
         <?php endif; ?>
-        <form method="POST">
+        <form method="POST" id="adminLoginForm">
             <div class="lf-group">
                 <label>Email</label>
                 <input type="email" name="email" required autofocus placeholder="admin@pizza.ma">
             </div>
             <div class="lf-group">
                 <label>Mot de passe</label>
-                <input type="password" name="password" required placeholder="••••••••">
+                <div class="pw-wrap">
+                    <input type="password" name="password" required placeholder="••••••••">
+                    <?= pwBtn() ?>
+                </div>
             </div>
             <button class="lf-btn" type="submit" name="admin_login">Se connecter</button>
         </form>
@@ -796,13 +805,7 @@ function stBadge(string $s): string {
                         <td style="color:#888;font-size:.8rem;white-space:nowrap"><?= date('d/m/Y H:i', strtotime($o['date_commande'])) ?></td>
                         <td style="font-weight:700;color:var(--red)"><?= number_format($o['total'],2) ?> DH</td>
                         <td><?= stBadge($o['statut_commande']) ?></td>
-                        <td>
-                            <select class="status-select" onchange="updateStatus(<?= $o['id_commande'] ?>, this)">
-                                <?php foreach (['en_attente'=>'En attente','en_livraison'=>'En livraison','livree'=>'Livrée','annulee'=>'Annulée'] as $v=>$l): ?>
-                                <option value="<?= $v ?>" <?= $o['statut_commande']===$v?'selected':'' ?>><?= $l ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </td>
+                        <td><?= statusSelect($o['id_commande'], $o['statut_commande']) ?></td>
                     </tr>
                     <?php endforeach; ?>
                 </table>
@@ -857,7 +860,7 @@ function stBadge(string $s): string {
                 <div class="empty-state">Aucune commande.</div>
             <?php else: ?>
             <div style="overflow-x:auto">
-            <table class="tbl">
+            <table class="tbl" id="ordersTable">
                 <tr><th style="width:36px"></th><th>Client</th><th>Date</th><th>Total</th><th>Statut</th><th>Modifier statut</th></tr>
                 <?php foreach ($orders as $o): ?>
                 <tr id="row-<?= $o['id_commande'] ?>">
@@ -868,13 +871,7 @@ function stBadge(string $s): string {
                     <td style="color:#888;font-size:.8rem;white-space:nowrap"><?= date('d/m/Y H:i', strtotime($o['date_commande'])) ?></td>
                     <td style="font-weight:700;color:var(--red)"><?= number_format($o['total'],2) ?> DH</td>
                     <td class="badge-cell-<?= $o['id_commande'] ?>"><?= stBadge($o['statut_commande']) ?></td>
-                    <td>
-                        <select class="status-select" onchange="updateStatus(<?= $o['id_commande'] ?>, this)">
-                            <?php foreach (['en_attente'=>'En attente','en_livraison'=>'En livraison','livree'=>'Livrée','annulee'=>'Annulée'] as $v=>$l): ?>
-                            <option value="<?= $v ?>" <?= $o['statut_commande']===$v?'selected':'' ?>><?= $l ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </td>
+                    <td><?= statusSelect($o['id_commande'], $o['statut_commande']) ?></td>
                 </tr>
                 <tr id="detail-row-<?= $o['id_commande'] ?>" style="display:none">
                     <td colspan="6" style="padding:0">
@@ -888,6 +885,7 @@ function stBadge(string $s): string {
             </div>
             <?php endif; ?>
         </div>
+        <div id="orders-pagination" class="pagination-container"></div>
 
         <?php elseif ($page === 'clients'): ?>
         <!-- ════ CLIENTS ════ -->
@@ -897,7 +895,7 @@ function stBadge(string $s): string {
                 <div class="empty-state">Aucun client inscrit.</div>
             <?php else: ?>
             <div style="overflow-x:auto">
-            <table class="tbl">
+            <table class="tbl" id="clientsTable">
                 <tr><th style="width:32px"></th><th>Nom</th><th>Email</th><th>Téléphone</th><th>Adresse</th><th>Commandes</th><th>Inscrit le</th><th></th></tr>
                 <?php foreach ($clients as $c): ?>
                 <tr id="client-<?= $c['id_client'] ?>">
@@ -924,13 +922,13 @@ function stBadge(string $s): string {
             </div>
             <?php endif; ?>
         </div>
+        <div id="clients-pagination" class="pagination-container"></div>
 
         <?php elseif ($page === 'menu'): ?>
         <!-- ════ MENU ════ -->
         <div class="section-tab" id="menuTabs">
             <button class="stab active" onclick="showTab('tab-pizza',this)">🍕 Pizzas (<?= count($pizzas) ?>)</button>
             <button class="stab"        onclick="showTab('tab-boisson',this)">🥤 Boissons (<?= count($boissons) ?>)</button>
-            <button class="stab"        onclick="showTab('tab-promo',this)">🏷️ Promotions (<?= count($promos ?? []) ?>)</button>
         </div>
 
         <!-- ── PIZZAS ── -->
@@ -951,8 +949,12 @@ function stBadge(string $s): string {
                             <div class="menu-price"><?= number_format($p['prix_pizza'],2) ?> DH</div>
                             <div class="menu-foot"><span style="font-size:.75rem;color:#888"><?= htmlspecialchars($p['description'] ? mb_strimwidth($p['description'],0,40,'…') : '—') ?></span></div>
                             <div class="menu-actions">
-                                <button class="action-btn edit" onclick="openItemModal('pizza',<?= $p['id_pizza'] ?>)">✏️ Modifier</button>
-                                <button class="action-btn del"  onclick="deleteItem('pizza',<?= $p['id_pizza'] ?>,this)">🗑️ Supprimer</button>
+                                <button class="menu-dots-btn" onclick="toggleDotsMenu(event,this)" title="Actions">⋯</button>
+                                <div class="menu-dots-dropdown">
+                                    <button class="menu-dd-item edit" onclick="openItemModal('pizza',<?= $p['id_pizza'] ?>)">✏️ Modifier</button>
+                                    <button class="menu-dd-item" style="color:#f59e0b" onclick="openPromoModal(null,<?= $p['id_pizza'] ?>)">🏷️ Promo</button>
+                                    <button class="menu-dd-item del"  onclick="deleteItem('pizza',<?= $p['id_pizza'] ?>,this)">🗑️ Supprimer</button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -979,8 +981,11 @@ function stBadge(string $s): string {
                             <div class="menu-price"><?= number_format($b['prix_boisson'],2) ?> DH</div>
                             <div class="menu-foot"><span style="font-size:.75rem;color:#888"><?= htmlspecialchars($b['volume'] ?? '—') ?></span></div>
                             <div class="menu-actions">
-                                <button class="action-btn edit" onclick="openItemModal('boisson',<?= $b['id_boisson'] ?>)">✏️ Modifier</button>
-                                <button class="action-btn del"  onclick="deleteItem('boisson',<?= $b['id_boisson'] ?>,this)">🗑️ Supprimer</button>
+                                <button class="menu-dots-btn" onclick="toggleDotsMenu(event,this)" title="Actions">⋯</button>
+                                <div class="menu-dots-dropdown">
+                                    <button class="menu-dd-item edit" onclick="openItemModal('boisson',<?= $b['id_boisson'] ?>)">✏️ Modifier</button>
+                                    <button class="menu-dd-item del"  onclick="deleteItem('boisson',<?= $b['id_boisson'] ?>,this)">🗑️ Supprimer</button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -989,39 +994,7 @@ function stBadge(string $s): string {
             </div>
         </div>
 
-        <!-- ── PROMOTIONS ── -->
-        <div id="tab-promo" style="display:none">
-            <div class="section-card">
-                <div class="section-head">
-                    <h3>Promotions</h3>
-                    <button class="add-btn" onclick="openPromoModal(null)">➕ Ajouter une promo</button>
-                </div>
-                <?php if (empty($promos)): ?>
-                    <div class="empty-state">Aucune promotion pour l'instant.</div>
-                <?php else: ?>
-                <div style="overflow-x:auto">
-                <table class="tbl" id="promoTable">
-                    <tr><th>Pizza liée</th><th>Image</th><th>Réduction</th><th>Statut</th><th>Début</th><th>Fin</th><th></th></tr>
-                    <?php foreach ($promos as $pr): ?>
-                    <tr id="promo-<?= $pr['id_promotion'] ?>" data-promo='<?= htmlspecialchars(json_encode($pr),ENT_QUOTES) ?>'>
-                        <td style="font-size:.8rem;font-weight:600"><?= $pr['nom_pizza'] ? htmlspecialchars($pr['nom_pizza']) : '<span style="color:#bbb">Toutes</span>' ?></td>
-                        <td><?php $piSrc = $pr['image_promotion'] ? (preg_match('/^https?:\/\//',$pr['image_promotion']) ? $pr['image_promotion'] : '../'.$pr['image_promotion']) : ''; ?>
-                            <?php if ($piSrc): ?><img src="<?= htmlspecialchars($piSrc) ?>" style="width:48px;height:36px;object-fit:cover;border-radius:5px" onerror="this.style.display='none'"><?php else: ?>—<?php endif; ?></td>
-                        <td><span style="background:#dcfce7;color:#166534;padding:.2rem .6rem;border-radius:20px;font-size:.75rem;font-weight:700"><?= $pr['taux_reduction'] !== null ? '-'.number_format($pr['taux_reduction'],0).'%' : '—' ?></span></td>
-                        <td style="font-size:.8rem"><?= htmlspecialchars($pr['statut'] ?? '—') ?></td>
-                        <td style="font-size:.78rem;color:#888"><?= $pr['date_debut'] ? date('d/m/Y',strtotime($pr['date_debut'])) : '—' ?></td>
-                        <td style="font-size:.78rem;color:#888"><?= $pr['date_fin'] ? date('d/m/Y',strtotime($pr['date_fin'])) : '—' ?></td>
-                        <td style="white-space:nowrap">
-                            <button class="icon-btn" style="color:#6366f1" title="Modifier" onclick="openPromoModal(<?= $pr['id_promotion'] ?>)">✏️</button>
-                            <button class="icon-btn del-btn" title="Supprimer" onclick="deletePromo(<?= $pr['id_promotion'] ?>,this)">🗑️</button>
-                        </td>
-                    </tr>
-                    <?php endforeach; ?>
-                </table>
-                </div>
-                <?php endif; ?>
-            </div>
-        </div>
+
 
         <?php elseif ($page === 'livreurs'): ?>
         <!-- ════ LIVREURS ════ -->
@@ -1030,35 +1003,14 @@ function stBadge(string $s): string {
             <div class="section-head"><h3>➕ Ajouter un livreur</h3></div>
             <div style="padding:1.2rem 1.4rem">
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr 1fr 1fr auto;gap:.8rem;align-items:end">
-                    <div>
-                        <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Nom *</label>
-                        <input id="lvNom" type="text" placeholder="Ex: Alaoui" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
-                    </div>
-                    <div>
-                        <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Prénom *</label>
-                        <input id="lvPrenom" type="text" placeholder="Ex: Karim" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
-                    </div>
-                    <div>
-                        <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Téléphone</label>
-                        <input id="lvTel" type="text" placeholder="Ex: 0612345678" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
-                    </div>
-                    <div>
-                        <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Photo</label>
-                        <input id="lvPhoto" type="file" accept="image/*" style="width:100%;padding:.4rem .6rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.82rem;outline:none">
-                    </div>
-                    <div>
-                        <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Email *</label>
-                        <input id="lvEmail" type="email" placeholder="livreur@pizza.ma" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
-                    </div>
-                    <div>
-                        <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Mot de passe *</label>
-                        <input id="lvPass" type="text" placeholder="Ex: Livreur123!" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
-                    </div>
-                    <div>
-                        <label style="font-size:.72rem;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.3rem">Zone</label>
-                        <input id="lvZone" type="text" placeholder="Ex: Casablanca Centre" style="width:100%;padding:.55rem .9rem;border:1.5px solid #e5e5e5;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;outline:none">
-                    </div>
-                    <button id="lvCreateBtn" onclick="createLivreur()" style="padding:.6rem 1.2rem;background:var(--red);color:#fff;border:none;border-radius:9px;font-family:'Poppins',sans-serif;font-size:.88rem;font-weight:700;cursor:pointer;white-space:nowrap">Créer</button>
+                    <div><label class="mf-label">Nom *</label><input id="lvNom" type="text" placeholder="Ex: Alaoui" class="mf-input"></div>
+                    <div><label class="mf-label">Prénom *</label><input id="lvPrenom" type="text" placeholder="Ex: Karim" class="mf-input"></div>
+                    <div><label class="mf-label">Téléphone *</label><input id="lvTel" type="text" placeholder="Ex: 0612345678" maxlength="10" class="mf-input"></div>
+                    <div><label class="mf-label">Photo</label><input id="lvPhoto" type="file" accept="image/*" class="mf-input"></div>
+                    <div><label class="mf-label">Email *</label><input id="lvEmail" type="email" placeholder="livreur@pizza.ma" class="mf-input"></div>
+                    <div><label class="mf-label">Mot de passe *</label><div class="pw-wrap"><input id="lvPass" type="password" placeholder="Ex: Livreur123!" class="mf-input"><?= pwBtn() ?></div></div>
+                    <div><label class="mf-label">Zone *</label><input id="lvZone" type="text" placeholder="Ex: Casablanca Centre" class="mf-input"></div>
+                    <button id="lvCreateBtn" class="mf-btn-save" onclick="createLivreur()">Créer</button>
                 </div>
                 <div id="lvError" style="display:none;margin-top:.6rem;padding:.5rem .8rem;background:#fef2f2;color:#991b1b;border-radius:7px;font-size:.82rem"></div>
             </div>
@@ -1152,6 +1104,7 @@ function stBadge(string $s): string {
             </div>
             <?php endif; ?>
         </div>
+        <div id="avis-pagination" class="pagination-container"></div>
 
         <?php elseif ($page === 'profil'): ?>
         <!-- ════ ADMIN PROFILE ════ -->
@@ -1169,7 +1122,7 @@ function stBadge(string $s): string {
                 <?php if ($profileError): ?>
                     <div style="background:#fee2e2;color:#991b1b;border-radius:10px;padding:.75rem 1rem;margin-bottom:1rem;font-size:.88rem;font-weight:600">❌ <?= htmlspecialchars($profileError) ?></div>
                 <?php endif; ?>
-                <form method="POST" action="index.php?page=profil">
+                <form method="POST" action="index.php?page=profil" id="adminProfileInfoForm">
                     <input type="hidden" name="update_admin_profile" value="1">
                     <div class="mf-group">
                         <label class="mf-label">Nom *</label>
@@ -1191,21 +1144,21 @@ function stBadge(string $s): string {
                 </div>
                 <div style="padding:1.4rem 1.6rem">
                 <p style="font-size:.83rem;color:#aaa;margin:0 0 1.2rem">Laissez vide si vous ne souhaitez pas modifier votre mot de passe.</p>
-                <form method="POST" action="index.php?page=profil">
+                <form method="POST" action="index.php?page=profil" id="adminPwForm">
                     <input type="hidden" name="update_admin_profile" value="1">
                     <input type="hidden" name="nom" value="<?= htmlspecialchars($adminProfile['nom'] ?? '') ?>">
                     <input type="hidden" name="email" value="<?= htmlspecialchars($adminProfile['email'] ?? '') ?>">
                     <div class="mf-group">
                         <label class="mf-label">Mot de passe actuel *</label>
-                        <input type="password" name="current_password" class="mf-input" placeholder="••••••••">
+                        <div class="pw-wrap"><input type="password" name="current_password" class="mf-input" placeholder="••••••••"><?= pwBtn() ?></div>
                     </div>
                     <div class="mf-group">
                         <label class="mf-label">Nouveau mot de passe</label>
-                        <input type="password" name="new_password" class="mf-input" placeholder="••••••••">
+                        <div class="pw-wrap"><input type="password" name="new_password" class="mf-input" placeholder="••••••••"><?= pwBtn() ?></div>
                     </div>
                     <div class="mf-group">
                         <label class="mf-label">Confirmer le mot de passe</label>
-                        <input type="password" name="confirm_password" class="mf-input" placeholder="••••••••">
+                        <div class="pw-wrap"><input type="password" name="confirm_password" class="mf-input" placeholder="••••••••"><?= pwBtn() ?></div>
                     </div>
                     <button type="submit" class="mf-btn-save" style="width:100%;padding:.75rem;font-size:.9rem;margin-top:.4rem">🔑 Mettre à jour</button>
                 </form>
@@ -1247,21 +1200,21 @@ function stBadge(string $s): string {
                 <input id="lvEditPrenom" type="text" class="mf-input" placeholder="Ex: Karim">
             </div>
             <div class="mf-group">
-                <label class="mf-label">Téléphone</label>
-                <input id="lvEditTel" type="text" class="mf-input" placeholder="Ex: 0612345678">
+                <label class="mf-label">Téléphone *</label>
+                <input id="lvEditTel" type="text" class="mf-input" placeholder="Ex: 0612345678" maxlength="10">
             </div>
             <div class="mf-group">
                 <label class="mf-label">Email *</label>
                 <input id="lvEditEmail" type="email" class="mf-input" placeholder="livreur@pizza.ma">
             </div>
             <div class="mf-group">
-                <label class="mf-label">Zone</label>
+                <label class="mf-label">Zone *</label>
                 <input id="lvEditZone" type="text" class="mf-input" placeholder="Ex: Casablanca Centre">
             </div>
         </div>
         <div class="mf-group">
             <label class="mf-label">Nouveau mot de passe <span style="font-weight:400;text-transform:none;color:#bbb">(laisser vide = inchangé)</span></label>
-            <input id="lvEditPass" type="text" class="mf-input" placeholder="Laisser vide pour ne pas changer">
+            <div class="pw-wrap"><input id="lvEditPass" type="password" class="mf-input" placeholder="Laisser vide pour ne pas changer"><?= pwBtn() ?></div>
         </div>
         <div id="lvEditError" class="mf-error" style="display:none"></div>
         <div style="display:flex;gap:.7rem;justify-content:flex-end;margin-top:1.2rem">
@@ -1320,10 +1273,6 @@ function stBadge(string $s): string {
                 <input id="promoTaux" type="number" step="0.01" min="0" max="100" class="mf-input" placeholder="Ex: 25">
             </div>
             <div class="mf-group">
-                <label class="mf-label">Statut / Badge</label>
-                <input id="promoStatut" type="text" class="mf-input" placeholder="Ex: WEEKEND">
-            </div>
-            <div class="mf-group">
                 <label class="mf-label">Date de début</label>
                 <input id="promoDebut" type="date" class="mf-input">
             </div>
@@ -1332,7 +1281,6 @@ function stBadge(string $s): string {
                 <input id="promoFin" type="date" class="mf-input">
             </div>
         </div>
-        <div id="promoImageField"></div>
         <div id="promoError" class="mf-error" style="display:none"></div>
         <div style="display:flex;gap:.7rem;justify-content:flex-end;margin-top:1.2rem">
             <button onclick="closePromoModal()" class="mf-btn-cancel">Annuler</button>
@@ -1508,6 +1456,7 @@ function stBadge(string $s): string {
         .then(d => {
             if (d.ok) {
                 document.getElementById('client-' + id)?.remove();
+                paginateClients(clientsCurrentPage);
             } else {
                 alert(d.error || 'Impossible de supprimer.');
                 btn.disabled = false;
@@ -1520,7 +1469,7 @@ function stBadge(string $s): string {
     function showTab(tabId, btn) {
         document.querySelectorAll('#menuTabs .stab').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        ['tab-pizza','tab-boisson','tab-promo'].forEach(t => {
+        ['tab-pizza','tab-boisson'].forEach(t => {
             const el = document.getElementById(t);
             if (el) el.style.display = t === tabId ? '' : 'none';
         });
@@ -1552,6 +1501,17 @@ function stBadge(string $s): string {
             </div>
         </div>`;
     }
+    function toggleDotsMenu(e, btn) {
+        e.stopPropagation();
+        const dd = btn.nextElementSibling;
+        const isOpen = dd.classList.contains('open');
+        document.querySelectorAll('.menu-dots-dropdown.open').forEach(el => el.classList.remove('open'));
+        if (!isOpen) dd.classList.add('open');
+    }
+    document.addEventListener('click', () => {
+        document.querySelectorAll('.menu-dots-dropdown.open').forEach(el => el.classList.remove('open'));
+    });
+
     function openItemModal(type, id) {
         _itemType = type;
         _itemId   = id;
@@ -1638,7 +1598,7 @@ function stBadge(string $s): string {
 
     // ── Promo Modal ──
     let _promoId = null, _currentPromoImage = '';
-    function openPromoModal(id) {
+    function openPromoModal(id, presetPizzaId) {
         _promoId = id;
         document.getElementById('promoModalTitle').textContent = id ? 'Modifier la promotion' : 'Ajouter une promotion';
         let data = {};
@@ -1648,12 +1608,13 @@ function stBadge(string $s): string {
         }
         _currentPromoImage = data.image_promotion || '';
         const pizzaSel = document.getElementById('promoPizzaId');
-        if (pizzaSel) pizzaSel.value = data.id_pizza != null ? data.id_pizza : '';
+        if (pizzaSel) {
+            pizzaSel.value = presetPizzaId != null ? presetPizzaId : (data.id_pizza != null ? data.id_pizza : '');
+            pizzaSel.closest('.mf-group').style.display = presetPizzaId != null ? 'none' : '';
+        }
         document.getElementById('promoTaux').value   = data.taux_reduction   != null ? data.taux_reduction   : '';
-        document.getElementById('promoStatut').value = data.statut           || '';
         document.getElementById('promoDebut').value  = data.date_debut       || '';
         document.getElementById('promoFin').value    = data.date_fin         || '';
-        document.getElementById('promoImageField').innerHTML = makeUploadField('promoImageFile', 'Image de la promotion', _currentPromoImage);
         document.getElementById('promoError').style.display = 'none';
         document.getElementById('promoModal').style.display = 'flex';
     }
@@ -1661,7 +1622,6 @@ function stBadge(string $s): string {
     function savePromo() {
         const pizzaId = document.getElementById('promoPizzaId').value;
         const taux   = document.getElementById('promoTaux').value;
-        const statut = document.getElementById('promoStatut').value.trim();
         const debut  = document.getElementById('promoDebut').value;
         const fin    = document.getElementById('promoFin').value;
         const errEl  = document.getElementById('promoError');
@@ -1670,12 +1630,9 @@ function stBadge(string $s): string {
         fd.append('id',            _promoId || 0);
         fd.append('id_pizza',      pizzaId);
         fd.append('taux',          taux);
-        fd.append('statut',        statut);
         fd.append('date_debut',    debut);
         fd.append('date_fin',      fin);
         fd.append('current_image', _currentPromoImage);
-        const fi = document.getElementById('promoImageFile');
-        if (fi && fi.files[0]) fd.append('image', fi.files[0]);
         fetch('index.php?action=save_promo', { method: 'POST', body: fd })
         .then(r => r.json())
         .then(d => {
@@ -1710,7 +1667,12 @@ function stBadge(string $s): string {
         const errEl  = document.getElementById('lvError');
         const btn    = document.getElementById('lvCreateBtn');
         errEl.style.display = 'none';
-        if (!nom || !prenom || !email || !pass) { errEl.textContent = 'Nom, prénom, email et mot de passe sont requis.'; errEl.style.display = 'block'; return; }
+        if (!nom || nom.length < 2) { errEl.textContent = 'Le nom doit contenir au moins 2 caractères.'; errEl.style.display = 'block'; return; }
+        if (!prenom || prenom.length < 2) { errEl.textContent = 'Le prénom doit contenir au moins 2 caractères.'; errEl.style.display = 'block'; return; }
+        if (!tel || !/^\d{10}$/.test(tel)) { errEl.textContent = 'Le numéro de téléphone doit contenir exactement 10 chiffres.'; errEl.style.display = 'block'; return; }
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { errEl.textContent = 'Adresse email invalide.'; errEl.style.display = 'block'; return; }
+        if (!pass || pass.length < 6) { errEl.textContent = 'Le mot de passe doit contenir au moins 6 caractères.'; errEl.style.display = 'block'; return; }
+        if (!zone || zone.length < 2) { errEl.textContent = 'La zone est obligatoire (au moins 2 caractères).'; errEl.style.display = 'block'; return; }
         btn.disabled = true; btn.textContent = '...';
         const fd = new FormData();
         fd.append('nom', nom); fd.append('prenom', prenom); fd.append('telephone', tel);
@@ -1787,7 +1749,12 @@ function stBadge(string $s): string {
         const pass   = document.getElementById('lvEditPass').value.trim();
         const errEl  = document.getElementById('lvEditError');
         errEl.style.display = 'none';
-        if (!nom || !prenom || !email) { errEl.textContent = 'Nom, prénom et email sont requis.'; errEl.style.display = 'block'; return; }
+        if (!nom || nom.length < 2) { errEl.textContent = 'Le nom doit contenir au moins 2 caractères.'; errEl.style.display = 'block'; return; }
+        if (!prenom || prenom.length < 2) { errEl.textContent = 'Le prénom doit contenir au moins 2 caractères.'; errEl.style.display = 'block'; return; }
+        if (!tel || !/^\d{10}$/.test(tel)) { errEl.textContent = 'Le numéro de téléphone doit contenir exactement 10 chiffres.'; errEl.style.display = 'block'; return; }
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { errEl.textContent = 'Adresse email invalide.'; errEl.style.display = 'block'; return; }
+        if (pass && pass.length < 6) { errEl.textContent = 'Le mot de passe doit contenir au moins 6 caractères.'; errEl.style.display = 'block'; return; }
+        if (!zone || zone.length < 2) { errEl.textContent = 'La zone est obligatoire (au moins 2 caractères).'; errEl.style.display = 'block'; return; }
         const fd = new FormData();
         fd.append('id_livreur', id); fd.append('nom', nom); fd.append('prenom', prenom);
         fd.append('telephone', tel); fd.append('email', email); fd.append('zone', zone);
@@ -1839,20 +1806,93 @@ function stBadge(string $s): string {
 </script>
 <?php endif; ?>
 <script>
-function filterAvis(pizzaId, btn) {
-    document.querySelectorAll('.avis-filter-btn').forEach(b => b.classList.toggle('active', b === btn));
-    const rows = document.querySelectorAll('#avisTable tr[data-pizza]');
-    let visible = 0;
-    rows.forEach(r => {
-        const show = pizzaId === 0 || parseInt(r.dataset.pizza) === pizzaId;
-        r.style.display = show ? '' : 'none';
-        if (show) visible++;
+// ── PAGINATION ───────────────────────────────────────────────────────────────
+const PER_PAGE = 8;
+
+function renderPagination(containerId, currentPage, totalPages, fnName) {
+    const c = document.getElementById(containerId);
+    if (!c) return;
+    if (totalPages <= 1) { c.innerHTML = ''; return; }
+    let html = '<div class="pagination">';
+    html += `<button class="page-btn" onclick="${fnName}(${currentPage - 1})" ${currentPage <= 1 ? 'disabled' : ''}>&#8249; Préc.</button>`;
+    let s = Math.max(1, currentPage - 2), e = Math.min(totalPages, currentPage + 2);
+    if (currentPage <= 3) e = Math.min(5, totalPages);
+    if (currentPage >= totalPages - 2) s = Math.max(1, totalPages - 4);
+    if (s > 1) { html += `<button class="page-btn" onclick="${fnName}(1)">1</button>`; if (s > 2) html += '<span class="page-ellipsis">…</span>'; }
+    for (let i = s; i <= e; i++) html += `<button class="page-btn${i === currentPage ? ' active' : ''}" onclick="${fnName}(${i})">${i}</button>`;
+    if (e < totalPages) { if (e < totalPages - 1) html += '<span class="page-ellipsis">…</span>'; html += `<button class="page-btn" onclick="${fnName}(${totalPages})">${totalPages}</button>`; }
+    html += `<button class="page-btn" onclick="${fnName}(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''}>Suiv. &#8250;</button>`;
+    html += '</div>';
+    c.innerHTML = html;
+}
+
+// Orders pagination
+let ordersCurrentPage = 1;
+function paginateOrders(page) {
+    const mainRows = Array.from(document.querySelectorAll('#ordersTable tr[id^="row-"]'));
+    const totalPages = Math.ceil(mainRows.length / PER_PAGE) || 1;
+    page = Math.max(1, Math.min(page, totalPages));
+    ordersCurrentPage = page;
+    const start = (page - 1) * PER_PAGE, end = start + PER_PAGE;
+    mainRows.forEach((row, i) => {
+        const show = i >= start && i < end;
+        row.style.display = show ? '' : 'none';
+        const id = row.id.replace('row-', '');
+        const dr = document.getElementById('detail-row-' + id);
+        if (dr) dr.style.display = 'none';
+        const tb = document.getElementById('toggle-btn-' + id);
+        if (tb) tb.style.transform = 'rotate(0deg)';
     });
+    renderPagination('orders-pagination', page, totalPages, 'paginateOrders');
+}
+
+// Clients pagination
+let clientsCurrentPage = 1;
+function paginateClients(page) {
+    const mainRows = Array.from(document.querySelectorAll('#clientsTable tr[id^="client-"]:not([id^="client-orders-row"])'));
+    const totalPages = Math.ceil(mainRows.length / PER_PAGE) || 1;
+    page = Math.max(1, Math.min(page, totalPages));
+    clientsCurrentPage = page;
+    const start = (page - 1) * PER_PAGE, end = start + PER_PAGE;
+    mainRows.forEach((row, i) => {
+        const show = i >= start && i < end;
+        row.style.display = show ? '' : 'none';
+        const id = row.id.replace('client-', '');
+        const dr = document.getElementById('client-orders-row-' + id);
+        if (dr) dr.style.display = 'none';
+        const tb = document.getElementById('ctoggle-' + id);
+        if (tb) tb.style.transform = 'rotate(0deg)';
+    });
+    renderPagination('clients-pagination', page, totalPages, 'paginateClients');
+}
+
+// Avis pagination (works with filter)
+let avisCurrentPage = 1;
+function paginateAvis(page) {
+    const allRows = Array.from(document.querySelectorAll('#avisTable tr[data-pizza]'));
+    const eligible = allRows.filter(r => r.dataset.filterVisible !== '0');
+    const totalPages = Math.ceil(eligible.length / PER_PAGE) || 1;
+    page = Math.max(1, Math.min(page, totalPages));
+    avisCurrentPage = page;
+    const start = (page - 1) * PER_PAGE, end = start + PER_PAGE;
+    allRows.forEach(r => { r.style.display = 'none'; });
+    eligible.slice(start, end).forEach(r => { r.style.display = ''; });
     const titleEl = document.getElementById('avisTitle');
     if (titleEl) {
-        const label = pizzaId === 0 ? 'Avis clients' : (btn.querySelector('span')?.textContent.trim() || 'Avis');
-        titleEl.textContent = label + ' (' + visible + ')';
+        const activeBtn = document.querySelector('.avis-filter-btn.active');
+        const pizzaId = activeBtn ? parseInt(activeBtn.dataset.pizza) : 0;
+        const label = pizzaId === 0 ? 'Avis clients' : (activeBtn?.querySelector('span')?.textContent.trim() || 'Avis');
+        titleEl.textContent = label + ' (' + eligible.length + ')';
     }
+    renderPagination('avis-pagination', page, totalPages, 'paginateAvis');
+}
+
+function filterAvis(pizzaId, btn) {
+    document.querySelectorAll('.avis-filter-btn').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('#avisTable tr[data-pizza]').forEach(r => {
+        r.dataset.filterVisible = (pizzaId === 0 || parseInt(r.dataset.pizza) === pizzaId) ? '1' : '0';
+    });
+    paginateAvis(1);
 }
 
 function deleteAvis(id, btn) {
@@ -1875,6 +1915,15 @@ function deleteAvis(id, btn) {
     })
     .catch(() => { alert('Erreur réseau.'); btn.disabled=false; });
 }
+const _eyeOpen  = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const _eyeClose = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+function togglePw(btn) {
+    const inp = btn.closest('.input-wrapper, .pw-wrap').querySelector('input[type="password"], input[type="text"]');
+    if (!inp) return;
+    const reveal = inp.type === 'password';
+    inp.type = reveal ? 'text' : 'password';
+    btn.innerHTML = reveal ? _eyeClose : _eyeOpen;
+}
 function toggleSidebar(){
     document.getElementById('mainSidebar').classList.toggle('open');
     document.getElementById('sidebarOverlay').classList.toggle('open');
@@ -1882,6 +1931,111 @@ function toggleSidebar(){
 function closeSidebar(){
     document.getElementById('mainSidebar').classList.remove('open');
     document.getElementById('sidebarOverlay').classList.remove('open');
+}
+document.addEventListener('DOMContentLoaded', function() {
+    if (document.getElementById('ordersTable'))  paginateOrders(1);
+    if (document.getElementById('clientsTable')) paginateClients(1);
+    if (document.getElementById('avisTable'))    paginateAvis(1);
+});
+
+// ── Admin toast notification ──────────────────────────────────────────────────
+function adminToast(msg, type = 'success') {
+    let t = document.getElementById('_adminToast');
+    if (!t) {
+        t = document.createElement('div');
+        t.id = '_adminToast';
+        t.style.cssText = 'position:fixed;bottom:2rem;right:2rem;padding:.8rem 1.5rem;border-radius:12px;font-weight:700;font-size:.9rem;color:#fff;z-index:9999;box-shadow:0 4px 24px rgba(0,0,0,.25);transition:opacity .4s;pointer-events:none';
+        document.body.appendChild(t);
+    }
+    t.style.background = type === 'success' ? '#10b981' : '#ef4444';
+    t.textContent = msg;
+    t.style.opacity = '1';
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.style.opacity = '0', 8000);
+}
+
+// ── AJAX: admin login form ────────────────────────────────────────────────────
+const adminLoginForm = document.getElementById('adminLoginForm');
+if (adminLoginForm) {
+    adminLoginForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        const btn   = adminLoginForm.querySelector('button[type="submit"]');
+        const email = adminLoginForm.querySelector('input[name="email"]').value;
+        const pass  = adminLoginForm.querySelector('input[name="password"]').value;
+        btn.disabled = true; btn.textContent = 'Connexion...';
+        try {
+            const r = await fetch('index.php?action=admin_login', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({email, password: pass})
+            });
+            const d = await r.json();
+            if (d.ok) {
+                window.location.reload();
+            } else {
+                let err = adminLoginForm.querySelector('.lf-error');
+                if (!err) { err = document.createElement('div'); err.className = 'lf-error'; adminLoginForm.prepend(err); }
+                err.textContent = d.error;
+                btn.disabled = false; btn.textContent = 'Se connecter';
+            }
+        } catch { btn.disabled = false; btn.textContent = 'Se connecter'; }
+    });
+}
+
+// ── AJAX: admin profile info form ─────────────────────────────────────────────
+const adminProfileInfoForm = document.getElementById('adminProfileInfoForm');
+if (adminProfileInfoForm) {
+    adminProfileInfoForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        const btn   = adminProfileInfoForm.querySelector('button[type="submit"]');
+        const nom   = adminProfileInfoForm.querySelector('input[name="nom"]').value.trim();
+        const email = adminProfileInfoForm.querySelector('input[name="email"]').value.trim();
+        btn.disabled = true;
+        try {
+            const r = await fetch('index.php?action=admin_update_info', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({nom, email})
+            });
+            const d = await r.json();
+            if (d.ok) {
+                adminToast('✅ Profil mis à jour');
+                const meta = document.querySelector('.topbar-meta');
+                if (meta) meta.textContent = nom + ' — ' + new Date().toLocaleString('fr-FR', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+            } else {
+                adminToast('❌ ' + d.error, 'error');
+            }
+        } catch { adminToast('❌ Erreur réseau', 'error'); }
+        btn.disabled = false;
+    });
+}
+
+// ── AJAX: admin password form ─────────────────────────────────────────────────
+const adminPwForm = document.getElementById('adminPwForm');
+if (adminPwForm) {
+    adminPwForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        const btn       = adminPwForm.querySelector('button[type="submit"]');
+        const currentPw = adminPwForm.querySelector('input[name="current_password"]').value;
+        const newPw     = adminPwForm.querySelector('input[name="new_password"]').value;
+        const confirmPw = adminPwForm.querySelector('input[name="confirm_password"]').value;
+        btn.disabled = true;
+        try {
+            const r = await fetch('index.php?action=admin_change_password', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({current_password: currentPw, new_password: newPw, confirm_password: confirmPw})
+            });
+            const d = await r.json();
+            if (d.ok) {
+                adminToast('✅ Mot de passe modifié');
+                adminPwForm.reset();
+            } else {
+                adminToast('❌ ' + d.error, 'error');
+            }
+        } catch { adminToast('❌ Erreur réseau', 'error'); }
+        btn.disabled = false;
+    });
 }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>

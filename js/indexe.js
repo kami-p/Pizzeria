@@ -79,7 +79,7 @@
                 toast.className = `toast ${type}`;
                 toast.innerHTML = `<span class="toast-icon">${type === 'success' ? '✅' : '❌'}</span><span class="toast-message">${message}</span>`;
                 container.appendChild(toast);
-                setTimeout(() => { toast.style.animation = 'slideInToast 0.3s ease reverse'; setTimeout(() => toast.remove(), 300); }, 3000);
+                setTimeout(() => { toast.style.animation = 'slideInToast 0.3s ease reverse'; setTimeout(() => toast.remove(), 300); }, 8000);
             }
 
             attachEventListeners() {
@@ -121,7 +121,7 @@
                     if (data.ok) {
                         this.items = [];
                         this.updateUI();
-                        this.showToast('✅ Commande #' + data.id_commande + ' confirmée! 💵 Paiement à la livraison • Livraison dans ~3 min 🛵', 'success');
+                        this.showToast('✅ Commande #' + data.id_commande + ' confirmée! 💵 Paiement à la livraison', 'success');
                     } else {
                         this.showToast('❌ ' + (data.error || 'Erreur'), 'error');
                     }
@@ -151,7 +151,6 @@
                         : pizzas.filter(p => p.category === category);
             if (!items.length) { grid.innerHTML = '<p style="text-align:center;grid-column:1/-1;color:#999">Aucun produit</p>'; return; }
             grid.innerHTML = items.map(function(item) {
-                var badge = item.badge ? '<div class="card-badge">'+item.badge+'</div>' : '';
                 var oldPr = item.oldPrice ? '<span class="old-price">'+item.oldPrice+' DH</span>' : '';
                 var cursor = item.category === 'pizza' ? 'cursor:pointer;' : '';
                 var cardClick = item.category === 'pizza' ? 'data-pizza-id="'+item.id+'"' : '';
@@ -177,11 +176,10 @@
                 }
                 
                 return '<div class="card" style="'+cursor+'" '+cardClick+'>'
-                    + badge
                     + '<div class="card-img">'+imgHtml+'</div>'
                     + '<div class="card-body">'
                     + '<h3 class="card-title">'+item.name+'</h3>'
-                    + '<p class="card-desc">'+item.description+'</p>'
+                    + (item.category !== 'boissons' ? '<p class="card-desc">'+item.description+'</p>' : '')
                     + '<div class="card-footer">'
                     + '<div class="price-container">'+oldPr+'<span class="price">'+item.price+' DH</span></div>'
                     + '<button class="add-btn" data-add-id="'+item.id+'">+</button>'
@@ -430,6 +428,7 @@
             const telephone       = document.getElementById('regTelephone').value.trim();
             const adresse         = document.getElementById('regAdresse').value.trim();
             if (!prenom || !nom || !email || !password || !confirmPassword || !telephone || !adresse) { cart.showToast('Veuillez remplir tous les champs', 'error'); return; }
+            if (!/^\d{10}$/.test(telephone)) { cart.showToast('Le numéro de téléphone doit contenir exactement 10 chiffres', 'error'); return; }
             if (password !== confirmPassword) { cart.showToast('Les mots de passe ne correspondent pas', 'error'); return; }
             if (password.length < 6) { cart.showToast('Le mot de passe doit contenir au moins 6 caractères', 'error'); return; }
             const btn = document.getElementById('registerSubmitBtn');
@@ -577,7 +576,7 @@
             }
 
             document.getElementById('pzName').textContent = pizza.name;
-            document.getElementById('pzPrice').textContent = 'À partir de ' + pizza.price + ' DH';
+            document.getElementById('pzPrice').textContent = 'À partir de ' + (pizza.price - 15) + ' DH';
             document.getElementById('pzDesc').textContent = pizza.description;
             document.getElementById('pzOrderBtn').onclick = function() { closePizzaModal(); showSizeModal(id); };
 
@@ -794,7 +793,7 @@
                     cart.items = [];
                     cart.updateUI();
                     const labels = { cash:'💵 Paiement à la livraison', carte:'💳 Paiement par carte', paypal:'🅿️ Paiement PayPal' };
-                    cart.showToast('✅ Commande #' + data.id_commande + ' confirmée! ' + labels[data.methode] + ' • Livraison dans ~3 min 🛵', 'success');
+                    cart.showToast('✅ Commande #' + data.id_commande + ' confirmée! ' + labels[data.methode], 'success');
                 } else {
                     cart.showToast('❌ ' + (data.error || 'Erreur'), 'error');
                 }
@@ -804,4 +803,15 @@
                 loading.classList.remove('show');
                 if (btn) { btn.disabled = false; btn.textContent = btn.textContent.replace('Traitement...', btn.id === 'payConfirmBtn' ? '✅ Confirmer la commande' : btn.textContent); }
             });
+        }
+
+        // Password visibility toggle
+        const _eyeOpen  = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+        const _eyeClose = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+        function togglePw(btn) {
+            const inp = btn.closest('.input-wrapper, .pw-wrap').querySelector('input[type="password"], input[type="text"]');
+            if (!inp) return;
+            const reveal = inp.type === 'password';
+            inp.type = reveal ? 'text' : 'password';
+            btn.innerHTML = reveal ? _eyeClose : _eyeOpen;
         }
