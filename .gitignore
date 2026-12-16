@@ -3,6 +3,7 @@ db_config.php
 
 # FTP credentials
 smartftp.json
+sftp.json
 
 # Database dump (contains sensitive structure/data)
 *.sql
