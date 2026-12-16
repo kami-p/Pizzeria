@@ -1,81 +1,136 @@
 <?php
+/**
+ * profile.php — Client profile page (Pizza Oujda)
+ *
+ * Responsibilities:
+ *  - AJAX endpoints (dispatched via ?action=...):
+ *      checkout        — Place a new order from the session cart
+ *      cancel_order    — Cancel a pending order belonging to the logged-in user
+ *      clear_history   — Delete finalized (delivered / cancelled) orders
+ *      update_profile  — Update client personal info and avatar photo
+ *      change_password — Validate and update the client password
+ *  - Full-page POST fallbacks for profile update and password change
+ *  - Fetches and renders active orders and order history for the current user
+ */
 session_start();
 require __DIR__ . '/../db_config.php';
+
+/**
+ * Emit a JSON response, set the correct Content-Type header, and halt execution.
+ *
+ * @param array $d Associative array that will be encoded to JSON
+ */
 function jOut(array $d): never { header('Content-Type: application/json'); echo json_encode($d); exit; }
+
+/**
+ * Emit a successful JSON response: { ok: true, ...extra }.
+ *
+ * @param array $x Optional extra fields to merge into the response payload
+ */
 function jOk(array $x = []): never { jOut(['ok'=>true] + $x); }
+
+/**
+ * Emit an error JSON response: { ok: false, error: $m }.
+ *
+ * @param string $m Human-readable error description sent back to the client
+ */
 function jErr(string $m): never   { jOut(['ok'=>false,'error'=>$m]); }
 
-// Auth guard
+// ── Auth guard ────────────────────────────────────────────────────────────────
+// If the session has no user_id the visitor is not authenticated.
+// AJAX calls receive a JSON error; regular page visits are redirected to home.
 if (empty($_SESSION['user_id'])) {
     if (($_GET['action'] ?? '') !== '') jErr('Non connecté');
     header('Location: /index.php');
     exit;
 }
 
+// ── CHECKOUT ACTION (AJAX) ────────────────────────────────────────────────────
+// Creates a new order from the current session cart.
+// Inserts: commande (parent row) → ligne_commande (one row per cart item) → paiement.
+// All three writes are wrapped in a transaction for atomicity.
+// Expects: POST body JSON with optional 'methode' (cash | carte | paypal).
+// Returns: JSON { ok, id_commande, total, methode }
 if (($_GET['action'] ?? '') === 'checkout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $userId  = (int) $_SESSION['user_id'];
-    $cart    = $_SESSION['cart'] ?? [];
+    $cart    = $_SESSION['cart'] ?? [];   // Cart items stored in the PHP session
     $input   = json_decode(file_get_contents('php://input'), true);
+    // Accept only whitelisted payment methods; fall back to 'cash' for any unknown value
     $methode = in_array($input['methode'] ?? '', ['cash','carte','paypal']) ? $input['methode'] : 'cash';
 
     if (empty($cart)) jErr('Panier vide');
 
+    // Sum up the order total from session cart data (price × quantity per item)
     $total = 0;
     foreach ($cart as $item) {
         $total += (float)($item['price'] ?? 0) * (int)($item['quantity'] ?? 1);
     }
 
     try {
+        // Begin transaction — all inserts succeed together or are rolled back
         $pdo->beginTransaction();
 
+        // 1) Insert the parent order row with initial status 'en_attente'
         $stmt = $pdo->prepare('
             INSERT INTO commande (id_client, date_commande, statut_commande, total)
             VALUES (?, NOW(), \'en_attente\', ?)
         ');
         $stmt->execute([$userId, $total]);
-        $orderId = (int) $pdo->lastInsertId();
+        $orderId = (int) $pdo->lastInsertId();   // Retrieve auto-generated order ID
 
+        // 2) Prepare the line-item insert once and reuse it for each cart entry
         $lineStmt = $pdo->prepare('
             INSERT INTO ligne_commande (id_commande, id_pizza, id_boisson, quantite, prix_unitaire)
             VALUES (?, ?, ?, ?, ?)
         ');
 
+        // id_pizza and id_boisson are mutually exclusive foreign keys:
+        //   - pizzas   → id_pizza set,   id_boisson NULL
+        //   - boissons → id_boisson set, id_pizza NULL
         foreach ($cart as $item) {
             $itemId    = (int)   ($item['id']       ?? 0);
             $qty       = (int)   ($item['quantity'] ?? 1);
             $price     = (float) ($item['price']    ?? 0);
             $category  = $item['category'] ?? '';
-            $idPizza   = $category === 'boissons' ? null : $itemId;
-            $idBoisson = $category === 'boissons' ? $itemId : null;
+            $idPizza   = $category === 'boissons' ? null : $itemId;   // NULL when item is a drink
+            $idBoisson = $category === 'boissons' ? $itemId : null;   // NULL when item is a pizza
             $lineStmt->execute([$orderId, $idPizza, $idBoisson, $qty, $price]);
         }
 
-        // Insert payment record
+        // 3) Insert the corresponding payment record for this order
         $pdo->prepare('
             INSERT INTO paiement (id_commande, date_paiement, montant)
             VALUES (?, NOW(), ?)
         ')->execute([$orderId, $total]);
 
         $pdo->commit();
-        $_SESSION['cart'] = [];
+        $_SESSION['cart'] = [];   // Empty the session cart after successful placement
         jOk(['id_commande'=>$orderId,'total'=>$total,'methode'=>$methode]);
 
     } catch (Throwable $e) {
+        // On any failure, roll back all changes so the DB stays consistent
         $pdo->rollBack();
         jErr('Erreur serveur: '.$e->getMessage());
     }
 }
 
-// ── CANCEL ORDER ACTION ───────────────────────────────────────
+// ── CANCEL ORDER ACTION (AJAX) ────────────────────────────────────────────────
+// Transitions a pending order to status 'annulee' (cancelled).
+// Security policy enforced in a single UPDATE:
+//   - id_client = session user → prevents cancelling another user's order
+//   - statut_commande = 'en_attente' → only pending orders can be cancelled
+// Expects: POST body JSON with 'id_commande' (integer).
+// Returns: JSON { ok } on success or { ok: false, error } on failure.
 if (($_GET['action'] ?? '') === 'cancel_order' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $userId  = (int) $_SESSION['user_id'];
     $input   = json_decode(file_get_contents('php://input'), true);
     $orderId = (int)($input['id_commande'] ?? 0);
-    if (!$orderId) jErr('Commande invalide');
+    if (!$orderId) jErr('Commande invalide');   // Reject missing or zero IDs early
 
-    // Only allow cancellation of own orders that are still en_attente
+    // One atomic UPDATE handles both ownership and status validation.
+    // rowCount() returns 0 if no row matched (wrong user, wrong status, or bad ID).
     $stmt = $pdo->prepare('
         UPDATE commande
         SET statut_commande = \'annulee\'
@@ -84,61 +139,83 @@ if (($_GET['action'] ?? '') === 'cancel_order' && $_SERVER['REQUEST_METHOD'] ===
     $stmt->execute([$orderId, $userId]);
 
     if ($stmt->rowCount() > 0) {
-        jOk();
+        jOk();   // Order successfully cancelled
     } else {
+        // Could be: wrong user, order not found, or already processed past en_attente
         jErr("Impossible d'annuler cette commande");
     }
 }
 
-// ── CLEAR HISTORY ACTION ──────────────────────────────────────
+// ── CLEAR HISTORY ACTION (AJAX) ──────────────────────────────────────────────
+// Permanently deletes the current user's finalized orders from the database.
+// Only orders with status 'livree' (delivered) or 'annulee' (cancelled) are removed.
+// Active orders (en_attente, confirmee, en_cours, en_livraison) are never touched.
+// Returns: JSON { ok, deleted } where 'deleted' is the number of rows removed.
 if (($_GET['action'] ?? '') === 'clear_history' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $userId = (int) $_SESSION['user_id'];
-    // Only delete finalized orders (livree or annulee) — never active ones
+    // Scope the DELETE to this user AND only finalized statuses for safety
     $stmt = $pdo->prepare('
         DELETE FROM commande
         WHERE id_client = ?
           AND statut_commande IN (\'livree\', \'annulee\')
     ');
     $stmt->execute([$userId]);
-    jOk(['deleted'=>$stmt->rowCount()]);
+    jOk(['deleted'=>$stmt->rowCount()]);   // Return how many rows were removed
 }
 
 // ── UPDATE PROFILE (AJAX) ────────────────────────────────────────────────────
+// Updates the client's personal info (name, phone, address) and optionally
+// replaces the avatar photo. Sent as multipart/form-data so $_POST and
+// $_FILES are both available.
+// Returns: JSON { ok, photo, name } where photo is the new relative path
+//          (or null) and name is the formatted full name.
 if (($_GET['action'] ?? '') === 'update_profile' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $userId    = (int) $_SESSION['user_id'];
+    // Trim whitespace from all text fields to avoid accidental leading/trailing spaces
     $newPrenom = trim($_POST['prenom']    ?? '');
     $newNom    = trim($_POST['nom']       ?? '');
     $newTel    = trim($_POST['telephone'] ?? '');
     $newAdr    = trim($_POST['adresse']   ?? '');
+    // First and last name are mandatory
     if (!$newPrenom || !$newNom) jErr('Prénom et nom sont requis.');
+    // Phone must be exactly 10 digits (Moroccan format)
     if (!$newTel || !preg_match('/^\d{10}$/', $newTel)) jErr('Le numéro de téléphone doit contenir exactement 10 chiffres.');
 
+    // Retrieve the current photo path so we can delete it if a new one is uploaded
     $row = $pdo->prepare('SELECT photo FROM client WHERE id_client=?');
     $row->execute([$userId]);
     $newPhoto = $row->fetchColumn() ?: null;
 
+    // Handle optional photo upload
     if (!empty($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
+        // Whitelist of accepted MIME types to prevent arbitrary file uploads
         $allowed = ['image/jpeg','image/jpg','image/png','image/gif','image/webp'];
-        $mime    = mime_content_type($_FILES['photo']['tmp_name']);
+        $mime    = mime_content_type($_FILES['photo']['tmp_name']);   // Verify by content, not extension
         if (!in_array($mime, $allowed)) jErr('Format de photo invalide (jpg/png/gif/webp).');
         if ($_FILES['photo']['size'] > 2*1024*1024) jErr('Photo trop volumineuse (max 2 Mo).');
+        // Remove the previous avatar file from disk to avoid orphaned files
         if ($newPhoto && file_exists(__DIR__ . '/../' . $newPhoto)) @unlink(__DIR__ . '/../' . $newPhoto);
         $ext      = pathinfo($_FILES['photo']['name'], PATHINFO_EXTENSION);
-        $filename = 'u_' . uniqid() . '.' . strtolower($ext);
+        $filename = 'u_' . uniqid() . '.' . strtolower($ext);   // Unique filename to prevent collisions
         $dir      = __DIR__ . '/../uploads/';
-        if (!is_dir($dir)) mkdir($dir, 0755, true);
+        if (!is_dir($dir)) mkdir($dir, 0755, true);              // Create uploads dir if it doesn't exist yet
         if (!move_uploaded_file($_FILES['photo']['tmp_name'], $dir . $filename)) jErr("Erreur lors de l'upload.");
-        $newPhoto = 'uploads/' . $filename;
+        $newPhoto = 'uploads/' . $filename;   // Store relative path in the DB
     }
 
+    // Persist the updated profile data
     $pdo->prepare('UPDATE client SET prenom=?, nom=?, telephone=?, adresse=?, photo=? WHERE id_client=?')
         ->execute([$newPrenom, $newNom, $newTel, $newAdr, $newPhoto, $userId]);
+    // Keep the session in sync so the header reflects the new name/photo immediately
     $_SESSION['user_name']  = $newPrenom . ' ' . $newNom;
     $_SESSION['user_photo'] = $newPhoto;
     jOk(['photo'=>$newPhoto, 'name'=>$newPrenom.' '.$newNom]);
 }
 
 // ── CHANGE PASSWORD (AJAX) ───────────────────────────────────────────────────
+// Validates the current password then stores a new bcrypt hash.
+// Expects: POST body JSON with current_password, new_password, confirm_password.
+// Returns: JSON { ok } on success or { ok: false, error } with a descriptive message.
 if (($_GET['action'] ?? '') === 'change_password' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $userId    = (int) $_SESSION['user_id'];
     $input     = json_decode(file_get_contents('php://input'), true) ?? [];
@@ -146,28 +223,39 @@ if (($_GET['action'] ?? '') === 'change_password' && $_SERVER['REQUEST_METHOD'] 
     $newPw     = $input['new_password']     ?? '';
     $confirmPw = $input['confirm_password'] ?? '';
 
+    // Fetch the current bcrypt hash from the database for verification
     $row = $pdo->prepare('SELECT mot_de_passe FROM client WHERE id_client=?');
     $row->execute([$userId]);
     $hash = $row->fetchColumn();
 
+    // Verify the submitted current password against the stored hash
     if (!password_verify($currentPw, $hash)) jErr('Mot de passe actuel incorrect.');
+    // Enforce a minimum length policy
     if (strlen($newPw) < 6) jErr('Le mot de passe doit contenir au moins 6 caractères.');
+    // Ensure both new-password fields match before writing
     if ($newPw !== $confirmPw) jErr('Les mots de passe ne correspondent pas.');
+    // Store as a new bcrypt hash — never store plaintext passwords
     $pdo->prepare('UPDATE client SET mot_de_passe=? WHERE id_client=?')
         ->execute([password_hash($newPw, PASSWORD_DEFAULT), $userId]);
     jOk();
 }
 
+// ── Page-level data initialisation ───────────────────────────────────────────
+// These values power the page render below; the session already holds basic info
+// for the header, but we re-query the DB for up-to-date profile fields.
 $userId   = (int)  $_SESSION['user_id'];
 $userName = $_SESSION['user_name']  ?? '';
 $userPhoto= $_SESSION['user_photo'] ?? null;
 
-// ── Fetch full client row ────────────────────────────────────────────────────
+// ── Fetch complete client row ─────────────────────────────────────────────────
+// Retrieves all editable profile fields for the current user.
 $stmt = $pdo->prepare('SELECT nom, prenom, email, telephone, adresse, photo FROM client WHERE id_client = ?');
 $stmt->execute([$userId]);
 $client = $stmt->fetch();
 
-// ── Fetch orders ────────────────────────────────────────────────────────────?"?
+// ── Fetch all orders for this client ─────────────────────────────────────────
+// LEFT JOIN livraison so we also get delivery address and status when available.
+// Results are ordered newest-first so the most recent order appears at the top.
 $orders = $pdo->prepare('
     SELECT
         c.id_commande,
@@ -185,7 +273,10 @@ $orders = $pdo->prepare('
 $orders->execute([$userId]);
 $orderList = $orders->fetchAll();
 
-// ── For each order, fetch its lines ────────────────────────────────────────?"?
+// ── Fetch line items for every order ─────────────────────────────────────────
+// COALESCE merges pizza name and drink name into a single 'nom_produit' column
+// since each ligne_commande row references exactly one of the two.
+// Keyed by id_commande for O(1) lookup during HTML rendering below.
 $orderDetails = [];
 foreach ($orderList as $order) {
     $lines = $pdo->prepare('
@@ -202,35 +293,42 @@ foreach ($orderList as $order) {
     $orderDetails[$order['id_commande']] = $lines->fetchAll();
 }
 
-// ── Split into active vs history ──────────────────────────────────────────?"?
+// ── Split orders into active and history ─────────────────────────────────────
+// Active orders are shown prominently at the top of the orders panel.
+// Completed or cancelled orders are grouped in the collapsible history section.
 $activeStatuses  = ['en_attente','en_livraison','confirmee','en_cours'];
 $activeOrders    = array_filter($orderList, fn($o) => in_array($o['statut_commande'], $activeStatuses));
 $historyOrders   = array_filter($orderList, fn($o) => !in_array($o['statut_commande'], $activeStatuses));
 
-$flash = '';
-// ── Handle profile update form (POST) ────────────────────────────────────────
+$flash = '';   // Flash message key for the profile update form ('success' | 'error' | 'tel_invalid')
+// ── Handle profile update form (non-AJAX fallback POST) ──────────────────────
+// This block handles the traditional HTML form POST (no JavaScript).
+// The AJAX path (action=update_profile) is preferred and handled above.
+// On success, the in-memory $client array and session are updated so the page
+// renders the new values without a second DB query.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
     $newPrenom = trim($_POST['prenom'] ?? '');
     $newNom    = trim($_POST['nom']    ?? '');
     $newTel    = trim($_POST['telephone'] ?? '');
     $newAdr    = trim($_POST['adresse']   ?? '');
-    $newPhoto  = $client['photo'];
+    $newPhoto  = $client['photo'];   // Keep existing photo unless a new one is uploaded
 
     if ($newPrenom && $newNom) {
+        // Validate phone: must be exactly 10 digits
         if (!$newTel || !preg_match('/^\d{10}$/', $newTel)) {
             $flash = 'tel_invalid';
         } else {
-        // Handle photo upload
+        // ── Optional: replace the avatar photo ───────────────────────────────
         if (!empty($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
             $allowed = ['image/jpeg','image/jpg','image/png','image/gif','image/webp'];
-            $mime    = mime_content_type($_FILES['photo']['tmp_name']);
+            $mime    = mime_content_type($_FILES['photo']['tmp_name']);   // Check by content
             if (in_array($mime, $allowed) && $_FILES['photo']['size'] <= 2*1024*1024) {
-                // Delete old photo if exists
+                // Remove the old avatar file before saving the new one
                 if ($newPhoto && file_exists(__DIR__ . '/../' . $newPhoto)) {
                     @unlink(__DIR__ . '/../' . $newPhoto);
                 }
                 $ext      = pathinfo($_FILES['photo']['name'], PATHINFO_EXTENSION);
-                $filename = 'u_' . uniqid() . '.' . strtolower($ext);
+                $filename = 'u_' . uniqid() . '.' . strtolower($ext);   // Unique filename
                 $dir      = __DIR__ . '/../uploads/';
                 if (!is_dir($dir)) mkdir($dir, 0755, true);
                 if (move_uploaded_file($_FILES['photo']['tmp_name'], $dir . $filename)) {
@@ -239,13 +337,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
             }
         }
 
+        // Persist the updated fields in the database
         $upd = $pdo->prepare('UPDATE client SET prenom=?, nom=?, telephone=?, adresse=?, photo=? WHERE id_client=?');
         $upd->execute([$newPrenom, $newNom, $newTel, $newAdr, $newPhoto, $userId]);
 
+        // Sync session so the header navbar reflects the change immediately
         $_SESSION['user_name']  = $newPrenom . ' ' . $newNom;
         $_SESSION['user_photo'] = $newPhoto;
 
-        // Refresh client data
+        // Update the in-memory $client array to avoid a second DB query for the render
         $client['prenom']    = $newPrenom;
         $client['nom']       = $newNom;
         $client['telephone'] = $newTel;
@@ -256,29 +356,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
         $flash = 'success';
         } // end else (tel valid)
     } else {
-        $flash = 'error';
+        $flash = 'error';   // Prenom or nom is empty
     }
 }
 
-$flashPw = '';
-// ── Handle password change form (POST) ──────────────────────────────────────?"?
+$flashPw = '';   // Flash message key for the password form ('success' | 'wrong' | 'short' | 'mismatch')
+// ── Handle password change form (non-AJAX fallback POST) ─────────────────────
+// Like the profile form above, this is the traditional form POST fallback.
+// The AJAX path (action=change_password) handles the typical JS-enabled case.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change_password'])) {
     $currentPw  = $_POST['current_password']  ?? '';
     $newPw      = $_POST['new_password']       ?? '';
     $confirmPw  = $_POST['confirm_password']   ?? '';
 
-    // Fetch current hash
+    // Load the stored bcrypt hash for verification
     $row = $pdo->prepare('SELECT mot_de_passe FROM client WHERE id_client = ?');
     $row->execute([$userId]);
     $hash = $row->fetchColumn();
 
     if (!password_verify($currentPw, $hash)) {
-        $flashPw = 'wrong';
+        $flashPw = 'wrong';      // Submitted current password did not match
     } elseif (strlen($newPw) < 6) {
-        $flashPw = 'short';
+        $flashPw = 'short';      // New password is too short (< 6 characters)
     } elseif ($newPw !== $confirmPw) {
-        $flashPw = 'mismatch';
+        $flashPw = 'mismatch';   // Confirmation field doesn't match the new password
     } else {
+        // Store a fresh bcrypt hash — PASSWORD_DEFAULT ensures future-proof hashing
         $pdo->prepare('UPDATE client SET mot_de_passe = ? WHERE id_client = ?')
             ->execute([password_hash($newPw, PASSWORD_DEFAULT), $userId]);
         $flashPw = 'success';
@@ -286,6 +389,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change_password'])) {
 }
 
 // ── Status helpers ────────────────────────────────────────────────────────────
+/**
+ * Map an order status string to a display label, badge colour, and icon emoji.
+ *
+ * Used when rendering order cards in both the active panel and the history section.
+ * Covers all possible statut_commande values stored in the database:
+ *   en_attente   — order placed, waiting for confirmation
+ *   confirmee    — confirmed by the kitchen / admin
+ *   en_cours     — order being prepared
+ *   en_livraison — out for delivery
+ *   livree       — successfully delivered
+ *   annulee      — cancelled by the client or admin
+ *
+ * @param  string $s  The raw status string from the commande table
+ * @return array{label: string, color: string, icon: string}
+ */
 function statusLabel(string $s): array {
     return match($s) {
         'en_attente'   => ['label' => 'En attente',    'color' => '#f59e0b', 'icon' => '⏳'],
@@ -308,7 +426,8 @@ $hideNavExtras  = false;
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mon Profil — Pizza House</title>
+<title>Mon Profil — Pizza Oujda</title>
+<meta name="description" content="Gérez votre profil client Pizza Oujda : modifiez vos informations, consultez vos commandes en cours et votre historique.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Poppins:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../css/profile.css?v=<?= filemtime(__DIR__.'/../css/profile.css') ?>">
@@ -319,7 +438,8 @@ $hideNavExtras  = false;
 
 <?php include __DIR__ . '/../includes/header.php'; ?>
 
-<div class="container">
+<main class="container">
+    <h1 class="sr-only">Mon profil client</h1>
 
     <!-- ── LEFT: Profile edit ── -->
     <div>
@@ -337,7 +457,7 @@ $hideNavExtras  = false;
             </div>
 
             <div class="profile-body">
-                <h3>✏️ Modifier le profil</h3>
+                <h2>✏️ Modifier le profil</h2>
 
                 <?php if ($flash === 'success'): ?>
                     <div class="flash success">✅ Profil mis à jour avec succès!</div>
@@ -367,11 +487,11 @@ $hideNavExtras  = false;
 
                     <div class="form-group">
                         <label>Prénom *</label>
-                        <input type="text" name="prenom" value="<?= htmlspecialchars($client['prenom']) ?>" required>
+                        <input type="text" id="profilePrenom" name="prenom" value="<?= htmlspecialchars($client['prenom']) ?>" required>
                     </div>
                     <div class="form-group">
                         <label>Nom *</label>
-                        <input type="text" name="nom" value="<?= htmlspecialchars($client['nom']) ?>" required>
+                        <input type="text" id="profileNom" name="nom" value="<?= htmlspecialchars($client['nom']) ?>" required>
                     </div>
                     <div class="form-group">
                         <label>Téléphone</label>
@@ -379,7 +499,7 @@ $hideNavExtras  = false;
                     </div>
                     <div class="form-group">
                         <label>Adresse</label>
-                        <input type="text" name="adresse" value="<?= htmlspecialchars($client['adresse'] ?? '') ?>">
+                        <input type="text" id="profileAdresse" name="adresse" value="<?= htmlspecialchars($client['adresse'] ?? '') ?>">
                     </div>
                     <button type="submit" name="update_profile" class="save-btn">💾 Enregistrer</button>
                 </form>
@@ -389,7 +509,7 @@ $hideNavExtras  = false;
         <!-- ── Password change card ── -->
         <div class="card" style="margin-top:1.2rem">
             <div class="profile-body">
-                <h3>🔒 Changer le mot de passe</h3>
+                <h2>🔒 Changer le mot de passe</h2>
 
                 <?php if ($flashPw === 'success'): ?>
                     <div class="flash success">✅ Mot de passe modifié avec succès !</div>
@@ -548,7 +668,7 @@ $hideNavExtras  = false;
         </div>
     </div>
 
-</div>
+</main>
 
     <?php include __DIR__ . '/../includes/footer.php'; ?>
 

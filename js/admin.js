@@ -1,4 +1,8 @@
-    // Update order status
+    /**
+     * updateStatus — AJAX-update an order's status and redraw its color badge inline.
+     * @param {number}          id   Order ID (id_commande)
+     * @param {HTMLSelectElement} sel The <select> element whose value changed
+     */
     function updateStatus(id, sel) {
         const orig = sel.dataset.orig || sel.querySelector('[selected]')?.value || sel.value;
         fetch('index.php?action=update_status', {
@@ -27,7 +31,11 @@
 
     // Toggle pizza/boisson visibility
 
-    // Delete client
+    /**
+     * deleteClient — Confirm and AJAX-delete a client account, then remove its table row.
+     * @param {number}          id   Client ID (id_client)
+     * @param {HTMLButtonElement} btn The delete button (disabled during request)
+     */
     function deleteClient(id, btn) {
         if (!confirm('Supprimer ce client ? Cette action est irréversible.')) return;
         btn.disabled = true;
@@ -48,7 +56,11 @@
         .catch(() => { alert('Erreur réseau.'); btn.disabled = false; });
     }
 
-    // Menu tab switch
+    /**
+     * showTab — Switch the active menu management tab (Pizzas | Boissons | Promos).
+     * @param {string}          tabId  ID of the tab panel to show
+     * @param {HTMLButtonElement} btn  The tab button that was clicked (gets .active class)
+     */
     function showTab(tabId, btn) {
         document.querySelectorAll('#menuTabs .stab').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
@@ -57,7 +69,10 @@
         });
     }
 
-    // Create livreur
+    /**
+     * createLivreur — Validate, submit and render a new delivery driver.
+     * Injects the new row directly into the livreurs table on success.
+     */
     function createLivreur() {
         const nom    = document.getElementById('lvNom').value.trim();
         const prenom = document.getElementById('lvPrenom').value.trim();
@@ -104,7 +119,11 @@
         .catch(() => { errEl.textContent = 'Erreur réseau.'; errEl.style.display = 'block'; btn.disabled = false; btn.textContent = 'Créer'; });
     }
 
-    // Delete livreur
+    /**
+     * deleteLivreur — Confirm and AJAX-delete a delivery driver, then remove its table row.
+     * @param {number}          id   Livreur ID
+     * @param {HTMLButtonElement} btn The delete button
+     */
     function deleteLivreur(id, btn) {
         if (!confirm('Supprimer ce livreur ?')) return;
         btn.disabled = true;
@@ -120,6 +139,11 @@
         .catch(() => { alert('Erreur réseau.'); btn.disabled = false; });
     }
 
+    /**
+     * deleteAvis — Confirm and AJAX-delete a customer review.
+     * @param {number}          id   Review ID (id_avis)
+     * @param {HTMLButtonElement} btn The delete button
+     */
     function deleteAvis(id, btn) {
         if (!confirm('Supprimer cet avis ?')) return;
         btn.disabled = true;
@@ -135,10 +159,12 @@
         })
         .catch(() => { alert('Erreur réseau.'); btn.disabled=false; });
     }
+    /** toggleSidebar — Open or close the mobile sidebar (adds/removes .open on overlay too). */
     function toggleSidebar(){
         document.getElementById('mainSidebar').classList.toggle('open');
         document.getElementById('sidebarOverlay').classList.toggle('open');
     }
+    /** closeSidebar — Force-close the mobile sidebar. */
     function closeSidebar(){
         document.getElementById('mainSidebar').classList.remove('open');
         document.getElementById('sidebarOverlay').classList.remove('open');

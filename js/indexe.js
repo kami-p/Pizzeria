@@ -1,11 +1,13 @@
-        // CART MANAGER — session-backed via cart.php
+        // ── CART MANAGER — session-backed shopping cart via client/cart.php ────────────────────────────────────────────────────────────────
+        // All mutations go through the server so the cart survives page refreshes.
         class CartManager {
             constructor() {
-                this.items = [];
+                this.items = [];          // local mirror of the server-side session cart
                 this.attachEventListeners();
-                this.fetchCart();
+                this.fetchCart();         // hydrate from session on page load
             }
 
+            /** fetchCart — Sync local cart state from the server session. */
             async fetchCart() {
                 try {
                     const res  = await fetch('client/cart.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'get'}) });
@@ -14,6 +16,10 @@
                 } catch(e) {}
             }
 
+            /**
+             * addItem — Add a product to the cart (creates new entry or increments quantity).
+             * @param {Object} pizza  Product object with id, name, price, category fields
+             */
             async addItem(pizza) {
                 try {
                     const res  = await fetch('client/cart.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'add', item: pizza}) });
@@ -22,6 +28,12 @@
                 } catch(e) { this.showToast('Erreur réseau', 'error'); }
             }
 
+            /**
+             * updateQuantity — Increment or decrement a cart item's quantity.
+             * Removes the item automatically when quantity reaches 0 (handled server-side).
+             * @param {number} id      Item ID
+             * @param {number} change  +1 to increase, -1 to decrease
+             */
             async updateQuantity(id, change) {
                 try {
                     const res  = await fetch('client/cart.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'update', id, change}) });
@@ -30,6 +42,7 @@
                 } catch(e) {}
             }
 
+            /** removeItem — Remove an item from the cart entirely. */
             async removeItem(id) {
                 try {
                     const res  = await fetch('client/cart.php', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({action:'remove', id}) });
@@ -38,8 +51,10 @@
                 } catch(e) {}
             }
 
+            /** getTotal — Sum of price * quantity over all cart items (float). */
             getTotal() { return this.items.reduce((s, i) => s + (i.price * i.quantity), 0); }
 
+            /** updateUI — Re-render the cart sidebar and update the badge count. */
             updateUI() {
                 const cartCount  = document.getElementById('cartCount');
                 const cartItems  = document.getElementById('cartItems');
@@ -73,6 +88,11 @@
                 cartTotal.textContent = `${this.getTotal()} DH`;
             }
 
+            /**
+             * showToast — Display a temporary notification at the bottom of the screen.
+             * @param {string} message  Text to display
+             * @param {string} type     'success' (green) or 'error' (red)
+             */
             showToast(message, type = 'success') {
                 const container = document.getElementById('toastContainer');
                 const toast = document.createElement('div');
@@ -82,6 +102,7 @@
                 setTimeout(() => { toast.style.animation = 'slideInToast 0.3s ease reverse'; setTimeout(() => toast.remove(), 300); }, 8000);
             }
 
+            /** attachEventListeners — Wire up the cart open/close and checkout buttons. */
             attachEventListeners() {
                 document.getElementById('cartBtn').addEventListener('click', () => {
                     document.getElementById('cartModal').classList.add('open');
@@ -92,11 +113,17 @@
                 document.getElementById('checkoutBtn').addEventListener('click', () => this.checkout());
             }
 
+            /** closeCart — Slide the cart sidebar closed. */
             closeCart() {
                 document.getElementById('cartModal').classList.remove('open');
                 document.getElementById('cartOverlay').classList.remove('show');
             }
 
+            /**
+             * checkout — Submit the cart as a new order (cash on delivery).
+             * Prompts login if the user is not authenticated.
+             * Triggers the loading overlay while the request is in flight.
+             */
             checkout() {
                 if (!this.items.length) return;
                 if (!pzLoggedInUser) {
@@ -133,6 +160,17 @@
 
         const cart = new CartManager();
 
+        /**
+         * loadPizzas — Render the product grid for the given category tab.
+         *
+         * Category logic:
+         *   'all'        → show everything (pizzas + drinks)
+         *   'pizza'      → only pizzas with NO active promotion badge
+         *   'promotions' → only pizzas that HAVE a promotion badge
+         *   'boissons'   → only drinks
+         *
+         * @param {string} category  One of 'all' | 'pizza' | 'boissons' | 'promotions'
+         */
         function loadPizzas(category = 'all') {
             const grid = document.getElementById('pizzaGrid');
             const title = document.getElementById('menuTitle');
@@ -271,6 +309,13 @@
                 document.querySelectorAll('.cat-item').forEach(i => i.classList.remove('active'));
                 this.classList.add('active');
                 loadPizzas(this.getAttribute('data-category'));
+                const menuSection = document.getElementById('menu');
+                if (menuSection) {
+                    const headerH = (document.querySelector('header') || {offsetHeight:0}).offsetHeight;
+                    const catsH   = (document.querySelector('.categories') || {offsetHeight:0}).offsetHeight;
+                    const top = menuSection.getBoundingClientRect().top + window.scrollY - headerH - catsH;
+                    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+                }
             });
             item.addEventListener('keypress', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); } });
         });
@@ -297,6 +342,11 @@
         const sizeModal = document.getElementById('sizeModal');
         const sizeModalOverlay = document.getElementById('sizeModalOverlay');
 
+        /**
+         * showSizeModal — Show the size-selection modal for a pizza.
+         * Prices: Petite = base−5−15 DH, Moyenne = base, Grande = base+20 DH.
+         * @param {number} id  Pizza ID from the pizzas[] array
+         */
         function showSizeModal(id) {
             selectedPizza = pizzas.find(p => p.id === id);
             if (!selectedPizza) return;
@@ -314,12 +364,18 @@
             sizeModalOverlay.classList.add('show');
         }
 
+        /**
+         * selectSize — Confirm a size and add the item to the cart.
+         * @param {string} size   Display name ('Petite' | 'Moyenne' | 'Grande')
+         * @param {number} price  Price for the selected size
+         */
         function selectSize(size, price) {
             if (!selectedPizza) return;
             cart.addItem({ ...selectedPizza, name:`${selectedPizza.name} - ${size}`, price, size });
             closeSizeModal();
         }
 
+        /** closeSizeModal — Close and reset the size picker. */
         function closeSizeModal() {
             sizeModal.classList.remove('open');
             sizeModalOverlay.classList.remove('show');
@@ -329,7 +385,7 @@
         document.getElementById('closeSizeModal').addEventListener('click', closeSizeModal);
         sizeModalOverlay.addEventListener('click', closeSizeModal);
 
-        // Login Modal
+        // ── Login / Register Modal ───────────────────────────────────────────────────────────────
         const loginModal = document.getElementById('loginModal');
         const loginModalOverlay = document.getElementById('loginModalOverlay');
 
@@ -358,7 +414,30 @@
             document.querySelector('#loginModal h3').textContent = 'Connexion';
         });
 
-        // ── Helpers ───────────────────────────────────────────────────────────
+        // ── Modal field validation helpers ──────────────────────────────────
+        function modalFieldErr(inputEl, msg) {
+            inputEl.classList.add('field-invalid');
+            const group = inputEl.closest('.input-group');
+            if (!group) return;
+            let span = group.querySelector('.input-field-error');
+            if (!span) { span = document.createElement('span'); span.className = 'input-field-error'; group.appendChild(span); }
+            span.textContent = msg; span.classList.add('show');
+        }
+        /** clearModalFieldErrs — Remove all field-level error states inside a container. */
+        function clearModalFieldErrs(container) {
+            container.querySelectorAll('.field-invalid').forEach(el => el.classList.remove('field-invalid'));
+            container.querySelectorAll('.input-field-error').forEach(el => { el.textContent = ''; el.classList.remove('show'); });
+        }
+        /** isValidEmail — Quick regex check for a well-formed email address. */
+        function isValidEmail(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); }
+
+        /**
+         * setLoggedIn — Update all UI elements to reflect a freshly authenticated user.
+         * Called after both login and registration succeed.
+         * Updates: nav avatar, username, profile dropdown visibility, mobile nav items.
+         * @param {string} name   Display name
+         * @param {string} photo  Relative path to avatar image
+         */
         function setLoggedIn(name, photo) {
             // Update name
             const userNameEl = document.getElementById('navUserName');
@@ -388,11 +467,25 @@
             cart.showToast('Bienvenue, ' + name + '! 🎉', 'success');
         }
 
-        // ── LOGIN ─────────────────────────────────────────────────────────────
+        // ── LOGIN submit handler ──────────────────────────────────────────────────────────
+        // Validates email format and non-empty password before hitting the server
         document.getElementById('loginSubmitBtn').addEventListener('click', async () => {
-            const email = document.getElementById('loginEmail').value.trim();
-            const pass  = document.getElementById('loginPassword').value;
-            if (!email || !pass) { cart.showToast('Veuillez remplir tous les champs', 'error'); return; }
+            const loginPanel = document.getElementById('loginPanel');
+            clearModalFieldErrs(loginPanel);
+            const emailEl = document.getElementById('loginEmail');
+            const passEl  = document.getElementById('loginPassword');
+            const email = emailEl.value.trim();
+            const pass  = passEl.value;
+            let valid = true;
+            if (!email) {
+                modalFieldErr(emailEl, "L'adresse email est obligatoire."); valid = false;
+            } else if (!isValidEmail(email)) {
+                modalFieldErr(emailEl, "L'adresse email n'est pas valide."); valid = false;
+            }
+            if (!pass) {
+                modalFieldErr(passEl, 'Le mot de passe est obligatoire.'); valid = false;
+            }
+            if (!valid) return;
             const btn = document.getElementById('loginSubmitBtn');
             btn.textContent = 'Connexion...'; btn.disabled = true;
             try {
@@ -404,11 +497,13 @@
             btn.textContent = 'Se connecter'; btn.disabled = false;
         });
 
-        // ── REGISTER ──────────────────────────────────────────────────────────
+        // ── REGISTER submit handler ────────────────────────────────────────────────────────
+        // Uses FormData (not JSON) because the avatar photo is a binary upload
         // Avatar preview
         document.getElementById('avatarPreview').addEventListener('click', () => document.getElementById('regPhoto').click());
         document.getElementById('regPhoto').addEventListener('change', function() {
             if (!this.files || !this.files[0]) return;
+            // FileReader lets us preview the image before upload
             const reader = new FileReader();
             reader.onload = e => {
                 const img = document.getElementById('avatarPreviewImg');
@@ -420,17 +515,39 @@
         });
 
         document.getElementById('registerSubmitBtn').addEventListener('click', async () => {
-            const prenom          = document.getElementById('regPrenom').value.trim();
-            const nom             = document.getElementById('regNom').value.trim();
-            const email           = document.getElementById('regEmail').value.trim();
-            const password        = document.getElementById('regPassword').value;
-            const confirmPassword = document.getElementById('regConfirmPassword').value;
-            const telephone       = document.getElementById('regTelephone').value.trim();
-            const adresse         = document.getElementById('regAdresse').value.trim();
-            if (!prenom || !nom || !email || !password || !confirmPassword || !telephone || !adresse) { cart.showToast('Veuillez remplir tous les champs', 'error'); return; }
-            if (!/^\d{10}$/.test(telephone)) { cart.showToast('Le numéro de téléphone doit contenir exactement 10 chiffres', 'error'); return; }
-            if (password !== confirmPassword) { cart.showToast('Les mots de passe ne correspondent pas', 'error'); return; }
-            if (password.length < 6) { cart.showToast('Le mot de passe doit contenir au moins 6 caractères', 'error'); return; }
+            const regPanel = document.getElementById('registerPanel');
+            clearModalFieldErrs(regPanel);
+            const prenomEl    = document.getElementById('regPrenom');
+            const nomEl       = document.getElementById('regNom');
+            const emailEl     = document.getElementById('regEmail');
+            const passEl      = document.getElementById('regPassword');
+            const confirmEl   = document.getElementById('regConfirmPassword');
+            const telEl       = document.getElementById('regTelephone');
+            const adresseEl   = document.getElementById('regAdresse');
+            const prenom      = prenomEl.value.trim();
+            const nom         = nomEl.value.trim();
+            const email       = emailEl.value.trim();
+            const password    = passEl.value;
+            const confirmPassword = confirmEl.value;
+            const telephone   = telEl.value.trim();
+            const adresse     = adresseEl.value.trim();
+
+            let valid = true;
+            if (!prenom) { modalFieldErr(prenomEl, 'Le prénom est obligatoire.'); valid = false; }
+            else if (prenom.length < 2) { modalFieldErr(prenomEl, 'Le prénom doit contenir au moins 2 caractères.'); valid = false; }
+            if (!nom) { modalFieldErr(nomEl, 'Le nom est obligatoire.'); valid = false; }
+            else if (nom.length < 2) { modalFieldErr(nomEl, 'Le nom doit contenir au moins 2 caractères.'); valid = false; }
+            if (!email) { modalFieldErr(emailEl, "L'adresse email est obligatoire."); valid = false; }
+            else if (!isValidEmail(email)) { modalFieldErr(emailEl, "L'adresse email n'est pas valide."); valid = false; }
+            if (!password) { modalFieldErr(passEl, 'Le mot de passe est obligatoire.'); valid = false; }
+            else if (password.length < 6) { modalFieldErr(passEl, 'Le mot de passe doit contenir au moins 6 caractères.'); valid = false; }
+            if (!confirmPassword) { modalFieldErr(confirmEl, 'Veuillez confirmer le mot de passe.'); valid = false; }
+            else if (password && password !== confirmPassword) { modalFieldErr(confirmEl, 'Les mots de passe ne correspondent pas.'); valid = false; }
+            if (!telephone) { modalFieldErr(telEl, 'Le numéro de téléphone est obligatoire.'); valid = false; }
+            else if (!/^\d{10}$/.test(telephone)) { modalFieldErr(telEl, 'Le numéro doit contenir exactement 10 chiffres.'); valid = false; }
+            if (!adresse) { modalFieldErr(adresseEl, "L'adresse est obligatoire."); valid = false; }
+            if (!valid) return;
+
             const btn = document.getElementById('registerSubmitBtn');
             btn.textContent = 'Création...'; btn.disabled = true;
             try {
@@ -449,7 +566,8 @@
             btn.textContent = 'Créer mon compte'; btn.disabled = false;
         });
 
-        // ── LOGOUT ────────────────────────────────────────────────────────────
+        // ── LOGOUT handlers ───────────────────────────────────────────────────────────────────
+        // Three logout buttons: desktop top-bar, mobile nav, profile dropdown
         const logoutBtn = document.getElementById('logoutBtn');
         if (logoutBtn) {
             logoutBtn.addEventListener('click', async () => {
@@ -478,10 +596,16 @@
         }
 
 
-        // ── PIZZA REVIEWS DATA ──
-        var pzCurrentId = null;
-        var pzSelectedStars = 0;
+        // ── PIZZA DETAIL MODAL ───────────────────────────────────────────────────────────────
+        var pzCurrentId = null;      // tracks which pizza is open in the modal
+        var pzSelectedStars = 0;     // star rating selected by user
 
+        /**
+         * showPizzaModal — Open the pizza detail overlay for a given pizza.
+         * Includes image carousel (if multiple images), pricing, description,
+         * and the review form / login-prompt.
+         * @param {number} id  Pizza ID
+         */
         function showPizzaModal(id) {
             var pizza = pizzas.find(function(p){ return p.id === id; });
             if (!pizza) return;
@@ -587,6 +711,11 @@
             document.getElementById('pzOverlay').classList.add('open');
         }
 
+        /**
+         * renderPzReviews — Fetch and display customer reviews for a pizza.
+         * Shows the first 3 reviews immediately, with a "see more" button for the rest.
+         * @param {number} id  Pizza ID
+         */
         function renderPzReviews(id) {
             var list = document.getElementById('pzReviewList');
             list.innerHTML = "<p style='color:#aaa;text-align:center;padding:1rem;font-size:.9rem'>Chargement...</p>";
@@ -635,6 +764,7 @@
             .catch(function(){ list.innerHTML = "<p style='color:#aaa;text-align:center;padding:1rem'>Erreur de chargement</p>"; });
         }
 
+        /** closePizzaModal — Close the pizza detail overlay and reset state. */
         function closePizzaModal() {
             document.getElementById('pzOverlay').classList.remove('open');
             pzCurrentId = null;
@@ -684,12 +814,15 @@
             .catch(function(){ cart.showToast('Erreur réseau', 'error'); });
         });
 
-        // ── EAU MODAL ──
+        // ── EAU (WATER) MODAL ───────────────────────────────────────────────────────────────
+        // Water is sold in two sizes (25cl and 1L) picked via this dedicated modal
         var eauItem = null;
 
+        /** showEauModal — Display the water size picker. */
         function showEauModal() {
             document.getElementById('eauOverlay').classList.add('open');
         }
+        /** closeEauModal — Close the water size picker. */
         function closeEauModal() {
             document.getElementById('eauOverlay').classList.remove('open');
         }
@@ -711,8 +844,13 @@
         });
 
         // ── PAYMENT MODAL ─────────────────────────────────────────────────────
+        // Supports three payment methods: cash, card, PayPal
         let currentPayMethod = 'cash';
 
+        /**
+         * selectPayMethod — Switch between cash / card / paypal panels.
+         * @param {string} method  'cash' | 'carte' | 'paypal'
+         */
         function selectPayMethod(method) {
             currentPayMethod = method;
             ['cash','carte','paypal'].forEach(m => {
@@ -732,15 +870,29 @@
             if (e.target === this) closePayModal();
         });
 
+        /**
+         * formatCardNumber — Format input as groups of 4 digits (e.g. 1234 5678 9012 3456).
+         * @param {HTMLInputElement} inp
+         */
         function formatCardNumber(inp) {
             let v = inp.value.replace(/\D/g,'').substring(0,16);
             inp.value = v.replace(/(.{4})/g,'$1 ').trim();
         }
+        /**
+         * formatExpiry — Auto-insert '/' after 2 digits for MM/YY format.
+         * @param {HTMLInputElement} inp
+         */
         function formatExpiry(inp) {
             let v = inp.value.replace(/\D/g,'');
             if (v.length >= 2) v = v.substring(0,2) + '/' + v.substring(2,4);
             inp.value = v;
         }
+        /**
+         * luhn — Validate a credit card number using the Luhn algorithm.
+         * Used to catch typos before the order is submitted.
+         * @param  {string}  num  16-digit card number (digits only)
+         * @return {boolean}      true if the number passes the Luhn checksum
+         */
         function luhn(num) {
             let s=0,d=false;
             for (let i=num.length-1;i>=0;i--) {
@@ -751,6 +903,11 @@
             return s%10===0;
         }
 
+        /**
+         * submitPayment — Validate and submit the order with the selected payment method.
+         * Validates card number (Luhn), expiry (MM/YY), CVV, or PayPal email/password.
+         * On success: clears the cart and shows a confirmation toast.
+         */
         function submitPayment() {
             // Validate based on method
             if (currentPayMethod === 'carte') {
@@ -805,9 +962,15 @@
             });
         }
 
-        // Password visibility toggle
+        // ── Password visibility toggle ────────────────────────────────────────────────────────────────
+        // SVG icons stored in variables to avoid repeating the markup in every button
         const _eyeOpen  = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
         const _eyeClose = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+        /**
+         * togglePw — Toggle the visibility of the password field associated with this button.
+         * Swaps the input type between 'password' and 'text', and updates the eye SVG icon.
+         * @param {HTMLButtonElement} btn  The toggle button that was clicked
+         */
         function togglePw(btn) {
             const inp = btn.closest('.input-wrapper, .pw-wrap').querySelector('input[type="password"], input[type="text"]');
             if (!inp) return;

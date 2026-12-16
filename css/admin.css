@@ -1,3 +1,8 @@
+﻿/* =============================================================================
+   admin.css  Styles for the admin panel (admin/index.php)
+   Covers: CSS variables, login screen, sidebar, main layout, stat cards,
+           tables, form controls, badges, modals, responsive breakpoints.
+   ============================================================================= */
     :root { --red:#E31837; --dark:#1a1a2e; --sidebar-w:240px; }
     *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
     html, body { margin:0; padding:0; }
@@ -52,7 +57,7 @@
     /* ── TABLE ── */
     .section-card { background:#fff; border-radius:16px; box-shadow:0 2px 12px rgba(0,0,0,.06); overflow:hidden; margin-bottom:1.5rem; }
     .section-head { padding:1rem 1.4rem; border-bottom:1px solid #f0f0f0; display:flex; align-items:center; justify-content:space-between; }
-    .section-head h3 { font-size:.95rem; font-weight:800; }
+    .section-head h2 { font-size:.95rem; font-weight:800; }
     .tbl { width:100%; border-collapse:collapse; }
     .tbl th { padding:.6rem 1rem; text-align:left; font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#aaa; background:#fafafa; border-bottom:1px solid #f0f0f0; white-space:nowrap; }
     .tbl td { padding:.7rem 1rem; font-size:.85rem; border-bottom:1px solid #f7f7f7; vertical-align:middle; }

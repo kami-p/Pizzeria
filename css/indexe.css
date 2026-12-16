@@ -1,3 +1,10 @@
+﻿/* =============================================================================
+   indexe.css  Styles for the home page (index.php) and shared global styles
+   Covers: CSS reset, custom properties, navigation header, hero section,
+           categories, product card grid, carousels, cart sidebar, size modal,
+           login/register modal, pizza detail modal, payment modal,
+           footer, toast notifications, responsive breakpoints.
+   ============================================================================= */
         * { margin: 0; padding: 0; box-sizing: border-box; }
 
         :root {
@@ -227,7 +234,7 @@
 
         /* HERO */
         .hero {
-            background: linear-gradient(135deg, var(--red) 0%, #C01020 100%);
+            background: url('../uploads/bg.png') center center / cover no-repeat;
             padding: 5rem 2rem;
             position: relative;
             overflow: hidden;
@@ -701,6 +708,10 @@
             border-color: var(--red);
             box-shadow: 0 0 0 4px rgba(227,24,55,0.08);
         }
+
+        .input-wrapper input.field-invalid { border-color: #ef4444 !important; box-shadow: 0 0 0 4px rgba(239,68,68,.1) !important; }
+        .input-field-error { display: none; color: #ef4444; font-size: .78rem; font-weight: 600; margin-top: .3rem; padding-left: .2rem; }
+        .input-field-error.show { display: block; }
 
         .input-wrapper input::placeholder { color: #bbb; }
 

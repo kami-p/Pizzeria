@@ -1,13 +1,26 @@
 ﻿<?php
+/**
+ * index.php — Home page (Pizza Oujda)
+ *
+ * Responsibilities:
+ *  - Fetch all pizzas and boissons from the DB and pass them to the JS layer
+ *    as a JSON array (window.pizzas) for client-side rendering.
+ *  - Fetch all active promotions, build a pizza-to-best-promo map, and apply
+ *    discounts to matching pizza items (oldPrice / badge / new price).
+ *  - Render the full HTML page: hero, category tabs, menu grid, auth modal,
+ *    cart sidebar, size selector, pizza detail / review modal.
+ */
 session_start();
 require __DIR__ . '/db_config.php';
 
-// Logged-in user (from session)
-$sessionUser  = $_SESSION['user_name']  ?? null;
-$sessionPhoto = $_SESSION['user_photo'] ?? null;
-$basePath     = '';
+// ── Session variables made available to includes/header.php ──────────────────
+$sessionUser  = $_SESSION['user_name']  ?? null;   // Displayed in the nav dropdown
+$sessionPhoto = $_SESSION['user_photo'] ?? null;   // Avatar URL shown in the nav
+$basePath     = '';                                // Root page — no path prefix needed
 
-// â”€â”€ Fetch pizzas from DB â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Fetch pizzas from DB ────────────────────────────────────────────────────
+// Alias DB columns to the keys expected by the JS CartManager / card renderer.
+// Three optional image columns allow a 3-image carousel on pizza cards.
 $menuItems = [];
 
 $rows = $pdo->query(
@@ -22,14 +35,16 @@ $rows = $pdo->query(
      FROM pizza ORDER BY id_pizza"
 )->fetchAll();
 foreach ($rows as $r) {
-    $r['id']    = (int)   $r['id'];
-    $r['price'] = (float) $r['price'];
-    $r['oldPrice'] = null;
-    $r['badge']    = null;
+    $r['id']       = (int)   $r['id'];
+    $r['price']    = (float) $r['price'];
+    $r['oldPrice'] = null;   // Filled in below when a promo applies
+    $r['badge']    = null;   // Promo label shown on the card corner
     $menuItems[] = $r;
 }
 
-// â”€â”€ Fetch boissons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Fetch boissons from DB ──────────────────────────────────────────────────
+// Drinks don’t have a description column — reuse nom_boisson as the description
+// so the card renderer always has something to display.
 $rows = $pdo->query(
     "SELECT id_boisson AS id, nom_boisson AS name, 'boissons' AS category,
             'BOISSON' AS categoryLabel,
@@ -40,32 +55,40 @@ $rows = $pdo->query(
      FROM boisson ORDER BY id_boisson"
 )->fetchAll();
 foreach ($rows as $r) {
-    $r['id']    = (int)   $r['id'];
-    $r['price'] = (float) $r['price'];
+    $r['id']       = (int)   $r['id'];
+    $r['price']    = (float) $r['price'];
     $r['oldPrice'] = null;
     $r['badge']    = null;
     $menuItems[] = $r;
 }
 
-// ── Fetch promotions & apply discounts to pizza items ──────────────────────────
+// ── Fetch promotions and apply discounts to pizza items ──────────────────────
+// Strategy:
+//  1. Load all promotions; build a per-pizza map keeping only the BEST discount.
+//  2. Walk the $menuItems array and mutate matching pizza entries in-place:
+//       oldPrice → original price (shown crossed out)
+//       price    → discounted price
+//       badge    → promo label for the card corner ribbon
+// Wrapped in try/catch because the promotion table columns may not exist
+// in older DB migrations.
 $promoItems = [];
 try {
     $promoRows = $pdo->query('SELECT id_promotion, statut, taux_reduction, date_debut, date_fin, image_promotion, id_pizza FROM promotion ORDER BY id_promotion')->fetchAll();
-    // Build a map: id_pizza => best active promo for fast lookup
+    // Build a map: id_pizza => { taux, statut } keeping the highest discount per pizza
     $pizzaPromoMap = [];
     foreach ($promoRows as $r) {
         $promoItems[] = [
-            'id'            => (int)$r['id_promotion'],
-            'id_pizza'      => $r['id_pizza'] !== null ? (int)$r['id_pizza'] : null,
-            'statut'        => $r['statut'] ?? '',
-            'taux_reduction'=> $r['taux_reduction'] !== null ? (float)$r['taux_reduction'] : null,
-            'date_debut'    => $r['date_debut'] ?? null,
-            'date_fin'      => $r['date_fin'] ?? null,
-            'image'         => $r['image_promotion'] ?? '',
+            'id'             => (int)$r['id_promotion'],
+            'id_pizza'       => $r['id_pizza'] !== null ? (int)$r['id_pizza'] : null,
+            'statut'         => $r['statut'] ?? '',
+            'taux_reduction' => $r['taux_reduction'] !== null ? (float)$r['taux_reduction'] : null,
+            'date_debut'     => $r['date_debut'] ?? null,
+            'date_fin'       => $r['date_fin']   ?? null,
+            'image'          => $r['image_promotion'] ?? '',
         ];
         if ($r['id_pizza'] !== null && $r['taux_reduction'] !== null) {
             $pid = (int)$r['id_pizza'];
-            // Keep the highest discount per pizza
+            // Only keep the single best promo per pizza to avoid double-discounting
             if (!isset($pizzaPromoMap[$pid]) || (float)$r['taux_reduction'] > $pizzaPromoMap[$pid]['taux']) {
                 $pizzaPromoMap[$pid] = [
                     'taux'   => (float)$r['taux_reduction'],
@@ -74,17 +97,17 @@ try {
             }
         }
     }
-    // Apply discounts to matching pizza menu items
+    // Apply the best available discount to each matching pizza
     foreach ($menuItems as &$item) {
         if ($item['category'] === 'pizza' && isset($pizzaPromoMap[$item['id']])) {
             $promo = $pizzaPromoMap[$item['id']];
-            $item['oldPrice'] = $item['price'];
+            $item['oldPrice'] = $item['price'];   // Preserve original for strikethrough display
             $item['price']    = round($item['price'] * (1 - $promo['taux'] / 100), 2);
             $item['badge']    = $promo['statut'] ?: '-'.number_format($promo['taux'],0).'%';
         }
     }
-    unset($item);
-} catch (Throwable $e) { /* columns may not exist yet */ }
+    unset($item);   // Break the reference after the loop
+} catch (Throwable $e) { /* Silently skip if promotion table/columns don’t exist yet */ }
 
 ?>
 <!DOCTYPE html>
@@ -92,13 +115,16 @@ try {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pizza House - Restaurant Pizzeria</title>
+    <title>Pizza Oujda - Livraison de Pizza à Oujda | Commander en ligne</title>
+    <meta name="description" content="Pizza Oujda : commandez vos pizzas préférées en ligne. Ingrédients frais, goût authentique et livraison rapide à Oujda. Découvrez notre menu et nos promotions.">
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Poppins:wght@300;400;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/indexe.css?v=<?= filemtime(__DIR__.'/css/indexe.css') ?>">
 </head>
 <body>
 
     <?php include __DIR__ . '/includes/header.php'; ?>
+
+    <main>
 
     <section class="hero" id="accueil">
         <div class="hero-content">
@@ -109,19 +135,7 @@ try {
                 <a href="#menu" class="cta-btn">COMMANDER MAINTENANT</a>
             </div>
             <div class="hero-image">
-                <svg class="hero-pizza" viewBox="0 0 400 400" aria-hidden="true">
-                    <circle cx="200" cy="200" r="180" fill="#FFD68F"/>
-                    <circle cx="200" cy="200" r="160" fill="#FFC04D"/>
-                    <circle cx="130" cy="140" r="20" fill="#D2691E"/>
-                    <circle cx="250" cy="130" r="18" fill="#8B4513"/>
-                    <circle cx="170" cy="200" r="22" fill="#A0522D"/>
-                    <circle cx="280" cy="210" r="19" fill="#D2691E"/>
-                    <circle cx="150" cy="270" r="21" fill="#8B4513"/>
-                    <circle cx="260" cy="280" r="20" fill="#A0522D"/>
-                    <ellipse cx="190" cy="160" rx="15" ry="10" fill="#228B22" opacity="0.7"/>
-                    <ellipse cx="230" cy="180" rx="17" ry="11" fill="#228B22" opacity="0.7"/>
-                    <ellipse cx="210" cy="250" rx="16" ry="10" fill="#228B22" opacity="0.7"/>
-                </svg>
+                <img class="hero-pizza" src="uploads/rotating.png" alt="Pizza">
             </div>
         </div>
     </section>
@@ -130,8 +144,8 @@ try {
         <div class="cat-container" role="tablist">
             <div class="cat-item active" data-category="all" role="tab" tabindex="0"><div class="cat-icon">🍽️</div><div>Tout</div></div>
             <div class="cat-item" data-category="pizza" role="tab" tabindex="0"><div class="cat-icon">🍕</div><div>Pizzas</div></div>
-            <div class="cat-item" data-category="promotions" role="tab" tabindex="0"><div class="cat-icon">🎁</div><div>Promos</div></div>
             <div class="cat-item" data-category="boissons" role="tab" tabindex="0"><div class="cat-icon">🥤</div><div>Boissons</div></div>
+            <div class="cat-item" data-category="promotions" role="tab" tabindex="0"><div class="cat-icon">🎁</div><div>Promos</div></div>
         </div>
     </div>
 
@@ -362,6 +376,8 @@ try {
             </div>
         </div>
     </div>
+
+    </main>
 
     <?php include __DIR__ . '/includes/footer.php'; ?>
 

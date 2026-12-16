@@ -1,20 +1,41 @@
 <?php
-// $sessionUser    — string|null  (set by parent page)
-// $sessionPhoto   — string|null  (set by parent page)
-// $basePath       — string       '' for root pages, '../' for pages in subdirs
-// $hideNavExtras  — bool         true to hide profile link, name & cart button
-$basePath      = $basePath      ?? '';
+/**
+ * includes/header.php — Shared navigation header
+ *
+ * Included by every page that needs the top nav bar.
+ * Parent pages are expected to set the following variables BEFORE include:
+ *
+ *   $sessionUser   string|null  Logged-in user's display name (null = guest)
+ *   $sessionPhoto  string|null  Path to avatar image relative to project root
+ *   $basePath      string       '' for root pages, '../' for subdirectory pages
+ *   $hideNavExtras bool         Set true to hide the profile dropdown and cart button
+ *   $hideCart      bool         Set true to hide the cart button specifically
+ *
+ * All variables have safe defaults so the include never causes undefined-variable errors.
+ */
+
+// ── Defaults ─────────────────────────────────────────────────────────────────
+$basePath      = $basePath      ?? '';   // '' for root, '../' for subdir pages
 $hideNavExtras = $hideNavExtras ?? false;
-$isLivreur     = !empty($_SESSION['livreur_id']);
+
+// Determine role: livreur session takes precedence over client session
+$isLivreur = !empty($_SESSION['livreur_id']);
+
+// Hide the cart for livreurs — they don't order, they deliver
+$hideCart = $hideCart ?? $isLivreur;
+
+// Profile link differs by role (livreur vs client)
 $profileLink   = $isLivreur ? $basePath . 'livreur/profile.php' : $basePath . 'client/profile.php';
+
+// Livreurs get a dashboard link; clients do not
 $dashboardLink = $isLivreur ? $basePath . 'livreur/index.php' : null;
 ?>
     <header>
         <nav>
-            <!-- LEFT: profile / login -->
+            <!-- ── LEFT: profile dropdown or login/logout buttons ── -->
             <div class="nav-left">
                 <?php if (!$hideNavExtras): ?>
-                <!-- Profile dropdown (visible when logged in) -->
+                <!-- Profile dropdown — shown only when a user is logged in (display toggled by JS) -->
                 <div class="nav-profile-wrap" id="navProfileWrap" style="display:<?php echo $sessionUser ? 'flex' : 'none'; ?>;">
                     <button class="nav-profile-btn" id="navProfileBtn" aria-haspopup="true" aria-expanded="false" aria-label="Menu utilisateur">
                         <?php if ($sessionUser && $sessionPhoto): ?>
@@ -29,6 +50,7 @@ $dashboardLink = $isLivreur ? $basePath . 'livreur/index.php' : null;
                         <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14"><path d="M6 9l6 6 6-6"/></svg>
                     </button>
                     <div class="nav-dropdown" id="navDropdown" role="menu">
+                        <!-- Dropdown menu items for this role -->
                         <a class="nav-dd-item" href="<?= $profileLink ?>" role="menuitem">
                             <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
                             <?= $isLivreur ? 'Profil' : 'Profil/Commande' ?>
@@ -58,14 +80,15 @@ $dashboardLink = $isLivreur ? $basePath . 'livreur/index.php' : null;
                 <button class="login-btn" id="logoutBtn" style="display:none;" aria-label="Se déconnecter">Déconnexion</button>
             </div><!-- /nav-left -->
 
-            <!-- CENTER: logo -->
+            <!-- ── CENTER: logo linked to home page ── -->
             <div class="logo">
                 <a href="<?= $basePath ?>index.php"><img src="<?= $basePath ?>uploads/logo.png" alt="Pizza House" style="height:48px;width:auto;display:block;"></a>
             </div>
 
-            <!-- RIGHT: cart -->
+            <!-- ── RIGHT: cart button (hidden for livreurs and when $hideNavExtras is true) ── -->
             <div class="nav-right">
-                <?php if (!$hideNavExtras): ?>
+                <?php if (!$hideNavExtras && !$hideCart): ?>
+                <!-- Cart button with live item count badge (updated by CartManager via JS) -->
                 <button class="cart-btn" id="cartBtn" aria-label="Ouvrir le panier">
                     🛒
                     <span class="cart-count" id="cartCount">0</span>

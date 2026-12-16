@@ -1,9 +1,26 @@
 <?php
+/**
+ * livreur/profile.php — Delivery driver profile page (Pizza Oujda)
+ *
+ * Requires an active livreur session ($_SESSION['livreur_id']).
+ * Redirects to livreur/index.php if the session is missing.
+ *
+ * AJAX actions (GET ?action=...):
+ *   update_profile  — update name, email, zone, phone and optional photo (multipart)
+ *   change_password — change password (requires current password verification)
+ *
+ * Page data:
+ *   - Full livreur row from DB
+ *   - Delivery statistics (total deliveries + total earnings)
+ */
 session_start();
 require __DIR__ . '/../db_config.php';
 
+/** jOut — Emit a JSON response and halt. */
 function jOut(array $d): never { header('Content-Type: application/json'); echo json_encode($d); exit; }
+/** jOk — Emit {ok:true, ...extra} and halt. */
 function jOk(array $x = []): never { jOut(['ok'=>true] + $x); }
+/** jErr — Emit {ok:false, error:"..."} and halt. */
 function jErr(string $m): never   { jOut(['ok'=>false,'error'=>$m]); }
 
 // ── GUARD ────────────────────────────────────────────────────────────────────
@@ -26,11 +43,13 @@ if (!empty($_GET['action'])) {
         $zone      = trim($_POST['zone']      ?? '');
         if (!$nom || !$prenom || !$email) jErr('Nom, prénom et email sont requis.');
 
+        // Fetch current photo path before overwriting (needed for old-file cleanup)
         $row = $pdo->prepare('SELECT photo FROM livreur WHERE id_livreur=?');
         $row->execute([$livreurId]);
         $newPhoto = $row->fetchColumn() ?: null;
 
         if (!empty($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
+            // Validate MIME type against whitelist (blocks disguised executables)
             $allowed = ['image/jpeg','image/jpg','image/png','image/gif','image/webp'];
             $mime    = mime_content_type($_FILES['photo']['tmp_name']);
             if (!in_array($mime, $allowed)) jErr('Format de photo invalide.');
@@ -44,6 +63,7 @@ if (!empty($_GET['action'])) {
             $newPhoto = 'uploads/' . $filename;
         }
 
+        // Prevent email collision with another livreur account
         $check = $pdo->prepare('SELECT id_livreur FROM livreur WHERE email=? AND id_livreur!=?');
         $check->execute([$email, $livreurId]);
         if ($check->fetch()) jErr('Cet email est déjà utilisé par un autre livreur.');
@@ -62,6 +82,7 @@ if (!empty($_GET['action'])) {
         $newPw     = $input['new_password']     ?? '';
         $confirmPw = $input['confirm_password'] ?? '';
 
+        // Fetch current hash to verify before allowing the change
         $row = $pdo->prepare('SELECT mot_de_passe FROM livreur WHERE id_livreur=?');
         $row->execute([$livreurId]);
         $hash = $row->fetchColumn();
@@ -78,6 +99,7 @@ if (!empty($_GET['action'])) {
 }
 
 // ── FETCH LIVREUR DATA ───────────────────────────────────────────────────────
+// Redirect if the livreur row doesn't exist (e.g. deleted by admin)
 $stmt = $pdo->prepare('SELECT * FROM livreur WHERE id_livreur = ?');
 $stmt->execute([$livreurId]);
 $livreur = $stmt->fetch();
@@ -88,6 +110,7 @@ if (!$livreur) {
 }
 
 // ── FETCH STATISTICS ─────────────────────────────────────────────────────────
+// One query: total completed deliveries and sum of order totals for earnings display
 $stats = $pdo->prepare('
     SELECT 
         COUNT(*) as total_deliveries,
@@ -99,7 +122,8 @@ $stats = $pdo->prepare('
 $stats->execute([$livreurId]);
 $stats = $stats->fetch();
 
-// ── PREPARE FOR HEADER ───────────────────────────────────────────────────────
+// ── PREPARE VARIABLES FOR HEADER INCLUDE ────────────────────────────────────
+// header.php reads these to render the nav avatar and detect the livreur role
 $sessionUser  = $_SESSION['livreur_name'] ?? $livreur['email'];
 $sessionPhoto = $livreur['photo'] ?? null;
 $basePath     = '../';
@@ -110,7 +134,8 @@ $hideNavExtras = false;
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mon Profil Livreur — Pizza House</title>
+    <title>Mon Profil Livreur — Pizza Oujda</title>
+    <meta name="description" content="Gérez votre profil livreur Pizza Oujda : modifiez vos informations personnelles, votre zone de livraison et votre mot de passe.">
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Poppins:wght@300;400;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../css/indexe.css?v=<?= filemtime(__DIR__.'/../css/indexe.css') ?>">
     <link rel="stylesheet" href="../css/profile.css?v=<?= filemtime(__DIR__.'/../css/profile.css') ?>">
@@ -121,7 +146,8 @@ $hideNavExtras = false;
 
 <div id="livreurToastContainer" style="position:fixed;bottom:2rem;right:2rem;z-index:9999;display:flex;flex-direction:column;gap:.5rem;pointer-events:none"></div>
 
-<div class="profile-container">
+<main class="profile-container">
+    <h1 class="sr-only">Mon profil livreur</h1>
 
     <div class="profile-content">
         <!-- Profile Information -->
@@ -148,18 +174,18 @@ $hideNavExtras = false;
                 <div class="form-row">
                     <div class="form-group">
                         <label for="nom">Nom *</label>
-                        <input type="text" id="nom" name="nom" value="<?= htmlspecialchars($livreur['nom']) ?>" required>
+                        <input type="text" id="nom" name="nom" value="<?= htmlspecialchars($livreur['nom']) ?>">
                     </div>
                     <div class="form-group">
                         <label for="prenom">Prénom *</label>
-                        <input type="text" id="prenom" name="prenom" value="<?= htmlspecialchars($livreur['prenom']) ?>" required>
+                        <input type="text" id="prenom" name="prenom" value="<?= htmlspecialchars($livreur['prenom']) ?>">
                     </div>
                 </div>
 
                 <div class="form-row">
                     <div class="form-group">
                         <label for="email">Email *</label>
-                        <input type="email" id="email" name="email" value="<?= htmlspecialchars($livreur['email']) ?>" required>
+                        <input type="text" id="email" name="email" value="<?= htmlspecialchars($livreur['email']) ?>">
                     </div>
                     <div class="form-group">
                         <label for="telephone">Téléphone</label>
@@ -182,15 +208,15 @@ $hideNavExtras = false;
             <form method="POST" class="profile-form" id="livreurPwForm">
                 <div class="form-group">
                     <label for="current_password">Mot de passe actuel *</label>
-                    <input type="password" id="current_password" name="current_password" required>
+                    <input type="password" id="current_password" name="current_password">
                 </div>
                 <div class="form-group">
                     <label for="new_password">Nouveau mot de passe *</label>
-                    <input type="password" id="new_password" name="new_password" required minlength="4">
+                    <input type="password" id="new_password" name="new_password">
                 </div>
                 <div class="form-group">
                     <label for="confirm_password">Confirmer le mot de passe *</label>
-                    <input type="password" id="confirm_password" name="confirm_password" required minlength="4">
+                    <input type="password" id="confirm_password" name="confirm_password">
                 </div>
                 <button type="submit" class="btn-primary">🔑 Changer le mot de passe</button>
             </form>
@@ -202,7 +228,7 @@ $hideNavExtras = false;
             <a href="index.php?logout=1" class="btn-danger">🚪 Se déconnecter</a>
         </div>
     </div>
-</div>
+</main>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>
 
@@ -217,11 +243,29 @@ function livreurToast(msg, type = 'success') {
     setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 300); }, 8000);
 }
 
+// ── Field validation helpers ─────────────────────────────────────────────────
+function fieldErr(input, msg) {
+    input.classList.add('field-invalid');
+    let span = input.parentNode.querySelector('.field-error-msg');
+    if (!span) { span = document.createElement('span'); span.className = 'field-error-msg'; input.after(span); }
+    span.textContent = msg;
+    span.classList.add('show');
+}
+function clearFieldErrs(form) {
+    form.querySelectorAll('.field-invalid').forEach(el => el.classList.remove('field-invalid'));
+    form.querySelectorAll('.field-error-msg').forEach(el => { el.textContent = ''; el.classList.remove('show'); });
+}
+function isValidEmail(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); }
+function isValidPhone(v) { return v === '' || /^\+?[\d\s\-]{8,15}$/.test(v); }
+
 // ── Profile photo preview ────────────────────────────────────────────────────
 const photoInput = document.getElementById('profilePhotoInput');
 if (photoInput) {
     photoInput.addEventListener('change', function() {
         if (!this.files || !this.files[0]) return;
+        const file = this.files[0];
+        if (!file.type.startsWith('image/')) { livreurToast('Format de photo invalide (jpg/png/webp/gif)', 'error'); this.value = ''; return; }
+        if (file.size > 2 * 1024 * 1024) { livreurToast('Photo trop volumineuse (max 2 Mo)', 'error'); this.value = ''; return; }
         const reader = new FileReader();
         reader.onload = e => {
             const img = document.getElementById('formAvatarImg');
@@ -230,7 +274,7 @@ if (photoInput) {
             const placeholder = document.querySelector('#formAvatarPreview span');
             if (placeholder) placeholder.style.display = 'none';
         };
-        reader.readAsDataURL(this.files[0]);
+        reader.readAsDataURL(file);
     });
 }
 
@@ -239,6 +283,34 @@ const livreurProfileForm = document.getElementById('livreurProfileForm');
 if (livreurProfileForm) {
     livreurProfileForm.addEventListener('submit', async e => {
         e.preventDefault();
+        clearFieldErrs(livreurProfileForm);
+
+        const nom       = document.getElementById('nom').value.trim();
+        const prenom    = document.getElementById('prenom').value.trim();
+        const email     = document.getElementById('email').value.trim();
+        const telephone = document.getElementById('telephone').value.trim();
+
+        let valid = true;
+        if (!nom) {
+            fieldErr(document.getElementById('nom'), 'Le nom est obligatoire.'); valid = false;
+        } else if (nom.length < 2) {
+            fieldErr(document.getElementById('nom'), 'Le nom doit contenir au moins 2 caractères.'); valid = false;
+        }
+        if (!prenom) {
+            fieldErr(document.getElementById('prenom'), 'Le prénom est obligatoire.'); valid = false;
+        } else if (prenom.length < 2) {
+            fieldErr(document.getElementById('prenom'), 'Le prénom doit contenir au moins 2 caractères.'); valid = false;
+        }
+        if (!email) {
+            fieldErr(document.getElementById('email'), "L'email est obligatoire."); valid = false;
+        } else if (!isValidEmail(email)) {
+            fieldErr(document.getElementById('email'), "L'adresse email n'est pas valide."); valid = false;
+        }
+        if (telephone && !isValidPhone(telephone)) {
+            fieldErr(document.getElementById('telephone'), 'Le numéro de téléphone n\'est pas valide.'); valid = false;
+        }
+        if (!valid) return;
+
         const btn = livreurProfileForm.querySelector('button[type="submit"]');
         const orig = btn.textContent;
         btn.disabled = true; btn.textContent = '⏳ Enregistrement...';
@@ -267,10 +339,29 @@ const livreurPwForm = document.getElementById('livreurPwForm');
 if (livreurPwForm) {
     livreurPwForm.addEventListener('submit', async e => {
         e.preventDefault();
-        const btn       = livreurPwForm.querySelector('button[type="submit"]');
-        const currentPw = livreurPwForm.querySelector('input[name="current_password"]').value;
-        const newPw     = livreurPwForm.querySelector('input[name="new_password"]').value;
-        const confirmPw = livreurPwForm.querySelector('input[name="confirm_password"]').value;
+        clearFieldErrs(livreurPwForm);
+
+        const currentPw = document.getElementById('current_password').value;
+        const newPw     = document.getElementById('new_password').value;
+        const confirmPw = document.getElementById('confirm_password').value;
+
+        let valid = true;
+        if (!currentPw) {
+            fieldErr(document.getElementById('current_password'), 'Le mot de passe actuel est obligatoire.'); valid = false;
+        }
+        if (!newPw) {
+            fieldErr(document.getElementById('new_password'), 'Le nouveau mot de passe est obligatoire.'); valid = false;
+        } else if (newPw.length < 4) {
+            fieldErr(document.getElementById('new_password'), 'Le mot de passe doit contenir au moins 4 caractères.'); valid = false;
+        }
+        if (!confirmPw) {
+            fieldErr(document.getElementById('confirm_password'), 'Veuillez confirmer le mot de passe.'); valid = false;
+        } else if (newPw && newPw !== confirmPw) {
+            fieldErr(document.getElementById('confirm_password'), 'Les mots de passe ne correspondent pas.'); valid = false;
+        }
+        if (!valid) return;
+
+        const btn = livreurPwForm.querySelector('button[type="submit"]');
         btn.disabled = true;
         try {
             const r = await fetch('profile.php?action=change_password', {
@@ -283,6 +374,18 @@ if (livreurPwForm) {
             else { livreurToast('❌ ' + d.error, 'error'); }
         } catch { livreurToast('❌ Erreur réseau', 'error'); }
         btn.disabled = false;
+    });
+
+    // Live confirm match
+    document.getElementById('confirm_password').addEventListener('input', function() {
+        const newPw = document.getElementById('new_password').value;
+        if (this.value && newPw !== this.value) {
+            fieldErr(this, 'Les mots de passe ne correspondent pas.');
+        } else {
+            this.classList.remove('field-invalid');
+            const span = this.parentNode.querySelector('.field-error-msg');
+            if (span) { span.textContent = ''; span.classList.remove('show'); }
+        }
     });
 }
 </script>

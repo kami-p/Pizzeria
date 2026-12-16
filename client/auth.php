@@ -1,10 +1,28 @@
 <?php
+/**
+ * auth.php — Authentication & user-action endpoint (Pizza Oujda)
+ *
+ * All responses are JSON: { ok: bool, message: string, ...extras }
+ *
+ * Supported actions (dispatched via the 'action' field):
+ *  login      — Verify credentials and open a client session
+ *  register   — Create a new client account (with optional avatar photo upload)
+ *  get_avis   — Fetch all reviews for a given pizza (public, no auth required)
+ *  add_avis   — Submit a new star-rating review for a pizza (auth required)
+ *  logout     — Destroy the current session
+ *
+ * Input format:
+ *  - multipart/form-data when 'action' is in $_POST (used for register with photo)
+ *  - application/json (raw body) for all other actions
+ */
 session_start();
 require __DIR__ . '/../db_config.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
-// Support multipart/FormData (register with photo) AND JSON (all other actions)
+// Detect input format:
+//   multipart/form-data → register-with-photo path (file uploads need $_POST/$_FILES)
+//   JSON body           → all other actions (login, logout, avis, …)
 if (!empty($_POST['action'])) {
     $data   = $_POST;
     $action = $_POST['action'];
@@ -13,31 +31,50 @@ if (!empty($_POST['action'])) {
     $action = $data['action'] ?? '';
 }
 
-// ── helpers ─────────────────────────────────────────────────────────────────
+// ── Response helper ──────────────────────────────────────────────────────────────
+/**
+ * Emit a JSON response and halt execution.
+ *
+ * @param bool   $ok    Whether the operation succeeded
+ * @param string $msg   Human-readable status or error message
+ * @param array  $extra Optional extra fields merged into the response payload
+ */
 function resp(bool $ok, string $msg, array $extra = []): void {
     echo json_encode(array_merge(['ok' => $ok, 'message' => $msg], $extra));
     exit;
 }
 
 // ── LOGIN ────────────────────────────────────────────────────────────────────
+// Authenticates a client by email + password.
+// On success: populates the PHP session and returns name + photo to the JS caller
+//             so the header can be updated without a page reload.
+// On failure: returns a generic error (same message for bad email AND bad password
+//             to avoid user enumeration).
+// Expects: JSON { email, password }
+// Returns: JSON { ok, message, name, photo }
 if ($action === 'login') {
     $email = trim($data['email'] ?? '');
     $pass  = $data['password'] ?? '';
 
+    // Reject immediately if either field is empty to avoid a pointless DB query
     if (!$email || !$pass) resp(false, 'Veuillez remplir tous les champs.');
 
     global $pdo;
+    // LIMIT 1 — email is unique, but makes the intent explicit and avoids extra rows
     $stmt = $pdo->prepare('SELECT id_client, nom, prenom, mot_de_passe, photo FROM client WHERE email = ? LIMIT 1');
     $stmt->execute([$email]);
     $user = $stmt->fetch();
 
+    // Intentionally use the same error for both "user not found" and "wrong password"
+    // so an attacker cannot determine whether an email address is registered
     if (!$user || !password_verify($pass, $user['mot_de_passe'])) {
         resp(false, 'Email ou mot de passe incorrect.');
     }
 
-    // Clear any livreur session data
+    // Remove any stale livreur (delivery driver) session to prevent privilege bleed
     unset($_SESSION['livreur_id'], $_SESSION['livreur_email'], $_SESSION['livreur_zone']);
     
+    // Populate the client session
     $_SESSION['user_id']    = $user['id_client'];
     $_SESSION['user_name']  = $user['prenom'] . ' ' . $user['nom'];
     $_SESSION['user_photo'] = $user['photo'];
@@ -95,14 +132,19 @@ if ($action === 'register') {
     resp(true, 'Compte créé avec succès!', ['name' => $_SESSION['user_name'], 'photo' => $photoPath]);
 }
 
-// ── GET AVIS ─────────────────────────────────────────────────────────────────
+// ── GET AVIS (reviews) ───────────────────────────────────────────────────────
+// Returns all reviews for the requested pizza, newest first.
+// Public endpoint — no authentication required.
+// The LEFT JOIN on client uses COALESCE so deleted accounts show as 'Anonyme'.
+// Expects: JSON { id_pizza: int }
+// Returns: JSON { ok, reviews: [{ nom, note, commentaire, date_avis }] }
 if ($action === 'get_avis') {
     $id_pizza = (int) ($data['id_pizza'] ?? 0);
     if (!$id_pizza) resp(false, 'Pizza introuvable.');
     global $pdo;
     $stmt = $pdo->prepare('
         SELECT
-            COALESCE(c.prenom, \'Anonyme\') AS nom,
+            COALESCE(c.prenom, \'Anonyme\') AS nom,   -- Fallback when linked client was deleted
             a.note,
             a.commentaire,
             a.date_avis
@@ -117,15 +159,21 @@ if ($action === 'get_avis') {
     exit;
 }
 
-// ── ADD AVIS ─────────────────────────────────────────────────────────────────
+// ── ADD AVIS (submit a review) ───────────────────────────────────────────────
+// Inserts a new review row linked to the logged-in client and nominated pizza.
+// Auth-gated: anonymous users receive an error.
+// Validates: pizza ID must exist (non-zero), note must be 1–5, comment is required.
+// Expects: JSON { id_pizza: int, note: int, commentaire: string }
+// Returns: JSON { ok, message }
 if ($action === 'add_avis') {
+    // Only authenticated clients may post reviews
     if (empty($_SESSION['user_id'])) resp(false, 'Vous devez être connecté pour laisser un avis.');
     $id_pizza    = (int)   ($data['id_pizza']    ?? 0);
     $note        = (int)   ($data['note']        ?? 0);
     $commentaire = trim($data['commentaire'] ?? '');
-    if (!$id_pizza)              resp(false, 'Pizza introuvable.');
-    if ($note < 1 || $note > 5)  resp(false, 'Note invalide.');
-    if (!$commentaire)           resp(false, 'Veuillez écrire un commentaire.');
+    if (!$id_pizza)              resp(false, 'Pizza introuvable.');       // Invalid or missing pizza ID
+    if ($note < 1 || $note > 5)  resp(false, 'Note invalide.');           // Stars must be in range 1–5
+    if (!$commentaire)           resp(false, 'Veuillez écrire un commentaire.');  // Empty comment rejected
     global $pdo;
     $ins = $pdo->prepare('INSERT INTO avis (id_client, id_pizza, note, commentaire) VALUES (?, ?, ?, ?)');
     $ins->execute([$_SESSION['user_id'], $id_pizza, $note, $commentaire]);
@@ -133,9 +181,15 @@ if ($action === 'add_avis') {
 }
 
 // ── LOGOUT ───────────────────────────────────────────────────────────────────
+// Destroys the entire PHP session, clearing all session variables.
+// The JS caller is expected to reload or redirect after receiving { ok: true }.
+// Expects: JSON { action: 'logout' }
+// Returns: JSON { ok, message }
 if ($action === 'logout') {
-    session_destroy();
+    session_destroy();   // Invalidates the session ID and clears all session data
     resp(true, 'Déconnecté.');
 }
 
+// ── Unknown action fallback ─────────────────────────────────────────────────
+// Reached only if none of the action blocks above matched — bad or missing 'action' value.
 resp(false, 'Action inconnue.');
